@@ -136,11 +136,18 @@ def respond_to_roommate_request(
 
     # Action is ACCEPT: enforce mutual room alignment & group capacity
     with transaction.atomic():
+        # Re-read under a lock so two simultaneous answers cannot both succeed
+        if RoommateRequest.objects.select_for_update().get(pk=roommate_req.pk).status != RequestStatus.PENDING:
+            raise ValidationError(_("This request has already been answered."))
+
         sender = roommate_req.sender
         cycle = roommate_req.cycle
 
         sender_group = get_student_active_group(sender, cycle)
         responder_group = get_student_active_group(responder, cycle)
+
+        if sender_group and sender_group == responder_group:
+            raise ValidationError(_("You are already in the same roommate group."))
 
         # Both cannot already belong to two separate groups
         if sender_group and responder_group and sender_group != responder_group:
@@ -190,14 +197,20 @@ def respond_to_roommate_request(
 
         # Capacity check
         capacity = target_room.capacity
+        if capacity < 2:
+            raise ValidationError(_(
+                f"Room {target_room.room_number} is a single room, so it cannot have a roommate group."
+            ))
         if target_group:
+            target_group = RoommateGroup.objects.select_for_update().get(pk=target_group.pk)
             current_members = target_group.members.count()
             if current_members >= capacity:
                 raise ValidationError(_(
                     f"Target Room {target_room.room_number} capacity ({capacity} students) has already been reached."
                 ))
-            # Add responder (or sender) to existing group
-            RoommateGroupMember.objects.create(group=target_group, student=responder)
+            # Whoever is not in the group yet joins it
+            newcomer = responder if sender_group else sender
+            RoommateGroupMember.objects.create(group=target_group, student=newcomer)
             if current_members + 1 >= capacity:
                 target_group.is_confirmed = True
                 target_group.save(update_fields=['is_confirmed'])

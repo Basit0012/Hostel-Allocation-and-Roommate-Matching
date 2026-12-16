@@ -1,396 +1,89 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { FloorRoomDetail } from '../../types/hostel';
-import { X, Bed, Zap, Snowflake, Wind, Check, ShieldCheck, Tag } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Button } from '../common/Button';
-import { Badge } from '../common/Badge';
+import React from 'react';
+import type { FloorRoomDetail, HostelDetail } from '../../types/hostel';
+import { useAuth } from '../../context/AuthContext';
+import { formatNumber, formatRupees, plural } from '@/lib/format';
+import { ButtonLink } from '../common/Button';
+import { Modal } from '../common/Dialog';
+import { BedIndicator } from './BedIndicator';
 
 interface RoomInspectionModalProps {
   room: FloorRoomDetail | null;
-  hostelName: string;
+  hostel: HostelDetail;
   blockName: string;
   floorLabel: string;
   onClose: () => void;
 }
 
+/** Why this account cannot pick a room in a hostel, or null when it can. */
+export function useRoomRestriction() {
+  const { user, isAuthenticated, isStudent } = useAuth();
+  return (genderPolicy: string): string | null => {
+    if (!isAuthenticated) return null;
+    if (!isStudent) return 'Only students can apply for rooms.';
+    if (user?.student?.active_allocation) return 'You already have a bed for this session.';
+    const gender = user?.student?.gender;
+    if (genderPolicy !== 'CO_ED' && gender && genderPolicy !== gender) {
+      return `This hostel is for ${genderPolicy === 'FEMALE' ? 'girls' : 'boys'} only.`;
+    }
+    return null;
+  };
+}
+
 export const RoomInspectionModal: React.FC<RoomInspectionModalProps> = ({
   room,
-  hostelName,
+  hostel,
   blockName,
   floorLabel,
   onClose,
 }) => {
-  const navigate = useNavigate();
-  const [selectedBedId, setSelectedBedId] = useState<number | null>(null);
-
+  const restrictionFor = useRoomRestriction();
   if (!room) return null;
 
-  // Auto-select first vacant bed if none selected
-  const vacantBeds = room.beds.filter((b) => b.status === 'VACANT');
-  const activeBed = room.beds.find((b) => b.id === (selectedBedId ?? vacantBeds[0]?.id));
+  const restriction =
+    room.vacant_beds_count === 0 ? 'Every bed in this room is taken.' : restrictionFor(hostel.gender_policy);
 
-  const standardFee = room.standard_fee || 0;
-  const edbSavings = 10000;
-  const edbFee = Math.max(0, standardFee - edbSavings);
-
-  const handleProceedToApply = () => {
-    const bedParam = activeBed?.identifier ? `&bed=${encodeURIComponent(activeBed.identifier)}` : '';
-    navigate(`/apply?room=${room.id}${bedParam}`);
-  };
+  const facts: Array<[string, React.ReactNode]> = [
+    ['Room type', `${room.category_display}, ${plural(room.capacity, 'bed')}`],
+    ['Cooling', room.is_air_conditioned ? 'Air conditioned' : 'Air cooled'],
+    ['Washroom', room.washroom_type === 'ATTACHED' ? 'Attached' : 'Shared'],
+    ['Electricity included', room.quota_kwh != null ? `${formatNumber(room.quota_kwh)} units a session` : 'Not published'],
+    ['Fee for ten months', formatRupees(room.standard_fee)],
+    ['With Early Decision Benefit', formatRupees(room.edb_fee)],
+  ];
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.15 }}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'var(--md-sys-color-scrim)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          padding: '1rem',
-        }}
-        onClick={onClose}
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 8 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 8 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          style={{
-            backgroundColor: 'var(--surface-container-high)',
-            borderRadius: 'var(--md-sys-shape-corner-extra-large)',
-            border: '1px solid var(--outline-variant)',
-            width: '100%',
-            maxWidth: '580px',
-            maxHeight: '90vh',
-            overflowY: 'auto',
-            overflowX: 'hidden',
-            boxShadow: 'var(--md-sys-elevation-3)',
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-        {/* Header with Blueprint Architectural Stamp */}
-        <div
-          style={{
-            padding: '1.25rem 1.5rem',
-            borderBottom: '1px solid var(--outline-variant)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            backgroundColor: 'var(--surface-container)',
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-              <span
-                style={{
-                  fontFamily: 'monospace',
-                  fontSize: '0.6875rem',
-                  fontWeight: 700,
-                  color: 'var(--primary)',
-                  letterSpacing: '0.08em',
-                  textTransform: 'uppercase',
-                }}
-              >
-                Blueprint Unit Inspector
-              </span>
-              <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>•</span>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                {hostelName} ({blockName}, {floorLabel})
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.75rem' }}>
-              <h2
-                style={{
-                  fontFamily: 'var(--font-serif)',
-                  fontSize: '1.75rem',
-                  fontWeight: 700,
-                  color: 'var(--ink)',
-                  margin: 0,
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                Room {room.room_number}
-              </h2>
-              <div style={{ display: 'flex', gap: '0.35rem' }}>
-                <Badge variant={room.vacant_beds_count > 0 ? 'success' : 'danger'}>
-                  {room.vacant_beds_count > 0 ? `${room.vacant_beds_count} Vacant` : 'Fully Occupied'}
-                </Badge>
-                <Badge variant="neutral">
-                  {room.is_air_conditioned ? 'Air Conditioned' : 'Air Cooled'}
-                </Badge>
-              </div>
-            </div>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={`Room ${room.room_number}`}
+      description={`${hostel.name}, ${blockName}, ${floorLabel}`}
+      footer={
+        restriction ? (
+          <p className="text-sm text-muted-foreground">{restriction}</p>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="max-w-[34ch] flex-1 basis-48 text-sm text-muted-foreground">
+              Choosing a room adds it to your application. It does not hold a bed.
+            </p>
+            <ButtonLink to={`/apply?hostel=${hostel.id}&room=${room.id}`}>Use as first choice</ButtonLink>
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close room unit inspector"
-            style={{
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              color: 'var(--text-muted)',
-              padding: '0.25rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Content Body */}
-        <div style={{ padding: '1.5rem' }}>
-          {/* Architectural Specifications Grid */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, 1fr)',
-              gap: '1rem',
-              padding: '1rem',
-              backgroundColor: 'var(--surface-container-low)',
-              border: '1px solid var(--outline-variant)',
-              borderRadius: 'var(--md-sys-shape-corner-medium)',
-              marginBottom: '1.25rem',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Floor Layout & Washroom
-              </div>
-              <div style={{ fontWeight: 600, color: 'var(--ink)', fontSize: '0.875rem' }}>
-                {room.category_display} • {room.washroom_type}
-              </div>
-            </div>
-
-            <div>
-              <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                Resident Configuration
-              </div>
-              <div style={{ fontWeight: 600, color: 'var(--ink)', fontSize: '0.875rem' }}>
-                {room.capacity}-Seater Residential Unit
-              </div>
-            </div>
-
-            {room.quota_kwh && (
-              <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
-                  <Zap size={14} color="var(--primary)" />
-                  <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                    Metered Electricity Allowance:
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.8125rem', color: 'var(--text)', lineHeight: 1.4 }}>
-                  Includes <strong style={{ color: 'var(--ink)' }}>{room.quota_kwh} kWh</strong> quota per session.
-                  Excess consumption billed transparently at ₹8.50/unit split among room residents.
-                </div>
-              </div>
-            )}
+        )
+      }
+    >
+      <h3 className="mb-2 text-sm font-medium">
+        {room.vacant_beds_count > 0
+          ? `${room.vacant_beds_count} of ${plural(room.capacity, 'bed')} vacant`
+          : 'No vacant beds'}
+      </h3>
+      <BedIndicator beds={room.beds} />
+      <dl className="mt-5 divide-y divide-border border-t border-border text-sm">
+        {facts.map(([term, value]) => (
+          <div key={term} className="flex justify-between gap-4 py-2.5">
+            <dt className="text-muted-foreground">{term}</dt>
+            <dd className="text-right font-medium">{value}</dd>
           </div>
-
-          {/* Individual Bed Slot Selection */}
-          <div style={{ marginBottom: '1.5rem' }}>
-            <div
-              style={{
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                color: 'var(--ink)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                marginBottom: '0.75rem',
-                display: 'flex',
-                justifyContent: 'space-between',
-              }}
-            >
-              <span>Bed Bays in Room {room.room_number}:</span>
-              <span style={{ color: 'var(--primary)', fontWeight: 500, textTransform: 'none' }}>
-                Select your preferred slot
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: `repeat(${Math.min(room.capacity, 4)}, 1fr)`,
-                gap: '0.75rem',
-              }}
-            >
-              {room.beds.map((bed, idx) => {
-                const bedCode = bed.identifier || String.fromCharCode(65 + idx);
-                const isOccupied = bed.status !== 'VACANT';
-                const isSelected = activeBed?.id === bed.id;
-
-                return (
-                  <button
-                    key={bed.id}
-                    type="button"
-                    disabled={isOccupied}
-                    onClick={() => setSelectedBedId(bed.id)}
-                    style={{
-                      padding: '0.85rem 0.5rem',
-                      border: `2px solid ${
-                        isSelected
-                          ? 'var(--primary)'
-                          : isOccupied
-                          ? 'var(--outline-variant)'
-                          : 'var(--outline)'
-                      }`,
-                      backgroundColor: isSelected
-                        ? 'var(--primary-container)'
-                        : isOccupied
-                        ? 'var(--surface-container-highest)'
-                        : 'var(--surface-container-lowest)',
-                      borderRadius: 'var(--md-sys-shape-corner-large)',
-                      cursor: isOccupied ? 'not-allowed' : 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      position: 'relative',
-                      transition: 'all 120ms ease',
-                    }}
-                  >
-                    {isSelected && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: '6px',
-                          right: '6px',
-                          width: '16px',
-                          height: '16px',
-                          backgroundColor: 'var(--primary)',
-                          borderRadius: '50%',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: 'var(--on-primary)',
-                        }}
-                      >
-                        <Check size={10} strokeWidth={3} />
-                      </div>
-                    )}
-                    <Bed
-                      size={20}
-                      color={isSelected ? 'var(--primary)' : isOccupied ? 'var(--outline)' : 'var(--md-sys-color-success)'}
-                    />
-                    <div
-                      style={{
-                        fontSize: '0.875rem',
-                        fontWeight: 700,
-                        color: isOccupied ? 'var(--on-surface-variant)' : 'var(--on-surface)',
-                        marginTop: '0.35rem',
-                      }}
-                    >
-                      Bed {bedCode}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.625rem',
-                        fontWeight: 600,
-                        color: isOccupied ? 'var(--outline)' : 'var(--md-sys-color-success)',
-                      }}
-                    >
-                      {isOccupied ? 'Occupied' : 'Vacant'}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Fee & Early Decision Benefit (EDB) Breakdown */}
-          {standardFee > 0 && (
-            <div
-              style={{
-                backgroundColor: 'var(--surface-container-lowest)',
-                border: '1px solid var(--outline-variant)',
-                padding: '1rem',
-                borderRadius: 'var(--md-sys-shape-corner-large)',
-                marginBottom: '1.5rem',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.6875rem', color: 'var(--on-surface-variant)', textTransform: 'uppercase' }}>
-                    10-Month Academic Fee
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-serif)',
-                        fontSize: '1.35rem',
-                        fontWeight: 700,
-                        color: 'var(--on-surface)',
-                      }}
-                    >
-                      ₹{edbFee.toLocaleString('en-IN')}
-                    </span>
-                    <span
-                      style={{
-                        textDecoration: 'line-through',
-                        color: 'var(--on-surface-variant)',
-                        fontSize: '0.875rem',
-                      }}
-                    >
-                      ₹{standardFee.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    backgroundColor: 'var(--md-sys-color-success-container)',
-                    border: '1px solid var(--md-sys-color-success)',
-                    padding: '0.3rem 0.65rem',
-                    borderRadius: 'var(--md-sys-shape-corner-medium)',
-                    textAlign: 'right',
-                  }}
-                >
-                  <div style={{ fontSize: '0.625rem', color: 'var(--md-sys-color-on-success-container)', fontWeight: 700, textTransform: 'uppercase' }}>
-                    Early Decision Benefit
-                  </div>
-                  <div style={{ fontSize: '0.8125rem', fontWeight: 700, color: 'var(--md-sys-color-on-success-container)' }}>
-                    Save ₹{edbSavings.toLocaleString('en-IN')}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ fontSize: '0.75rem', color: 'var(--on-surface-variant)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <ShieldCheck size={14} color="var(--md-sys-color-success)" />
-                <span>Deterministic pricing verified per official Lovely Professional University hostel schedule.</span>
-              </div>
-            </div>
-          )}
-
-          {/* Action Footer */}
-          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-            <Button variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              disabled={room.vacant_beds_count === 0 || !activeBed}
-              onClick={handleProceedToApply}
-            >
-              {room.vacant_beds_count > 0 && activeBed
-                ? `Proceed with Bed ${activeBed.identifier || 'Slot'} & Apply`
-                : 'No Beds Available'}
-            </Button>
-          </div>
-        </div>
-      </motion.div>
-    </motion.div>
-  </AnimatePresence>
-);
+        ))}
+      </dl>
+    </Modal>
+  );
 };

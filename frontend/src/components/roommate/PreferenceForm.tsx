@@ -1,211 +1,136 @@
-import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { RoommatePreferences, FoodPreference } from '../../types/roommate';
+import React, { useId, useState } from 'react';
+import type { FoodPreference, RoommatePreferences } from '../../types/roommate';
+import { errorMessage } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { Button } from '../common/Button';
+import { Notice } from '../common/Feedback';
+import { ChoiceGroup } from '../common/Field';
+
+type ScaleName = Exclude<keyof RoommatePreferences, 'food_preference'>;
+
+const SCALES: ReadonlyArray<{ name: ScaleName; label: string; weight: number; low: string; high: string }> = [
+  { name: 'sleeping_schedule', label: 'When do you sleep?', weight: 22, low: 'Before 10 PM', high: 'After 1 AM' },
+  { name: 'cleanliness', label: 'How tidy do you keep a room?', weight: 17, low: 'Relaxed', high: 'Very tidy' },
+  { name: 'study_habits', label: 'How do you study in the room?', weight: 17, low: 'In silence', high: 'With others' },
+  { name: 'noise_tolerance', label: 'How much noise is fine?', weight: 11, low: 'Very little', high: 'A lot' },
+  { name: 'social_preference', label: 'Do you like having guests?', weight: 11, low: 'Keep it quiet', high: 'Often' },
+  { name: 'temperature_pref', label: 'How cool do you like the room?', weight: 11, low: 'Warm', high: 'Very cold' },
+];
+
+const NEUTRAL: RoommatePreferences = {
+  sleeping_schedule: 3,
+  cleanliness: 3,
+  study_habits: 3,
+  noise_tolerance: 3,
+  food_preference: 'FLEXIBLE',
+  social_preference: 3,
+  temperature_pref: 3,
+};
 
 interface PreferenceFormProps {
-  initialValues?: RoommatePreferences | null;
+  initialValues: RoommatePreferences | null;
   onSave: (values: RoommatePreferences) => Promise<void>;
 }
 
 export const PreferenceForm: React.FC<PreferenceFormProps> = ({ initialValues, onSave }) => {
-  const [sleepingSchedule, setSleepingSchedule] = useState(initialValues?.sleeping_schedule || 3);
-  const [cleanliness, setCleanliness] = useState(initialValues?.cleanliness || 3);
-  const [studyHabits, setStudyHabits] = useState(initialValues?.study_habits || 3);
-  const [noiseTolerance, setNoiseTolerance] = useState(initialValues?.noise_tolerance || 3);
-  const [foodPreference, setFoodPreference] = useState<FoodPreference>(
-    initialValues?.food_preference || 'FLEXIBLE'
-  );
-  const [socialPreference, setSocialPreference] = useState(initialValues?.social_preference || 3);
-  const [temperaturePref, setTemperaturePref] = useState(initialValues?.temperature_pref || 3);
-
-  const [isLoading, setIsLoading] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [values, setValues] = useState(initialValues ?? NEUTRAL);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-    setSuccessMsg('');
-    setErrorMsg('');
-
+    setError('');
+    setIsSaving(true);
     try {
-      await onSave({
-        sleeping_schedule: sleepingSchedule,
-        cleanliness,
-        study_habits: studyHabits,
-        noise_tolerance: noiseTolerance,
-        food_preference: foodPreference,
-        social_preference: socialPreference,
-        temperature_pref: temperaturePref,
-      });
-      setSuccessMsg('7-Factor lifestyle preferences saved. Compatibility matching is active.');
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save preferences.');
+      await onSave(values);
+    } catch (err) {
+      setError(errorMessage(err, 'Your preferences could not be saved. Try again.'));
     } finally {
-      setIsLoading(false);
+      setIsSaving(false);
     }
   };
 
-  const renderSlider = (
-    label: string,
-    weight: string,
-    value: number,
-    setValue: (val: number) => void,
-    lowLabel: string,
-    highLabel: string
-  ) => (
-    <div style={{ marginBottom: '1.25rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
-        <label style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--ink)' }}>
-          {label} <span style={{ color: 'var(--primary)', fontSize: '0.75rem', fontWeight: 500 }}>({weight})</span>
-        </label>
-        <span style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--primary)' }} className="tabular-nums">
-          {value} / 5
-        </span>
-      </div>
-      <input
-        type="range"
-        min={1}
-        max={5}
-        step={1}
-        value={value}
-        onChange={(e) => setValue(Number(e.target.value))}
-        style={{ width: '100%', accentColor: 'var(--primary)', cursor: 'pointer' }}
-      />
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          fontSize: '0.6875rem',
-          color: 'var(--text-muted)',
-          marginTop: '0.2rem',
-        }}
-      >
-        <span>{lowLabel}</span>
-        <span>{highLabel}</span>
-      </div>
-    </div>
-  );
-
   return (
     <form onSubmit={handleSubmit}>
-      {successMsg && (
-        <div
-          className="mb-4 flex items-center gap-2 rounded-lg border border-[var(--available-border)] bg-[var(--available-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--available-ink)]"
-        >
-          <CheckCircle2 size={16} aria-hidden="true" />
-          <span>{successMsg}</span>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div
-          className="mb-4 flex items-center gap-2 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--danger-ink)]"
-        >
-          <AlertTriangle size={16} aria-hidden="true" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      {renderSlider(
-        '1. Sleeping Schedule',
-        '22% weight',
-        sleepingSchedule,
-        setSleepingSchedule,
-        '1 = Early Riser (<10 PM)',
-        '5 = Night Owl (>1 AM)'
-      )}
-
-      {renderSlider(
-        '2. Cleanliness & Organization',
-        '17% weight',
-        cleanliness,
-        setCleanliness,
-        '1 = Casual / Relaxed',
-        '5 = Extremely Neat / Tidy'
-      )}
-
-      {renderSlider(
-        '3. Room Study Environment',
-        '17% weight',
-        studyHabits,
-        setStudyHabits,
-        '1 = Pin-drop Silence',
-        '5 = Group Study / Ambient'
-      )}
-
-      {renderSlider(
-        '4. Noise Tolerance',
-        '11% weight',
-        noiseTolerance,
-        setNoiseTolerance,
-        '1 = Highly Sensitive',
-        '5 = High Tolerance'
-      )}
-
-      {/* Food Preference */}
-      <div style={{ marginBottom: '1.25rem' }}>
-        <label style={{ display: 'block', fontWeight: 600, fontSize: '0.875rem', color: 'var(--ink)', marginBottom: '0.5rem' }}>
-          5. Dietary Preference <span style={{ color: 'var(--primary)', fontSize: '0.75rem', fontWeight: 500 }}>(11% weight)</span>
-        </label>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          {[
-            { val: 'VEGETARIAN', label: 'Vegetarian' },
-            { val: 'NON_VEGETARIAN', label: 'Non-Vegetarian' },
-            { val: 'FLEXIBLE', label: 'Flexible / Either' },
-          ].map((item) => (
-            <label
-              key={item.val}
-              style={{
-                flex: 1,
-                padding: '0.625rem 0.5rem',
-                borderRadius: 'var(--radius-pill)',
-                border: `1px solid ${foodPreference === item.val ? 'var(--primary)' : 'var(--outline-variant)'}`,
-                backgroundColor: foodPreference === item.val ? 'var(--primary-container)' : 'var(--surface-container-lowest)',
-                textAlign: 'center',
-                fontSize: '0.8125rem',
-                cursor: 'pointer',
-                fontWeight: foodPreference === item.val ? 600 : 400,
-                color: foodPreference === item.val ? 'var(--on-primary-container)' : 'var(--on-surface)',
-                transition: 'border-color var(--transition-fast), background-color var(--transition-fast)',
-              }}
-            >
-              <input
-                type="radio"
-                name="foodPreference"
-                value={item.val}
-                checked={foodPreference === item.val}
-                onChange={() => setFoodPreference(item.val as FoodPreference)}
-                style={{ display: 'none' }}
-              />
-              {item.label}
-            </label>
-          ))}
+      <div className="divide-y divide-border">
+        {SCALES.map(({ name, ...scale }) => (
+          <ScaleQuestion
+            key={name}
+            {...scale}
+            value={values[name]}
+            onChange={(value) => setValues((current) => ({ ...current, [name]: value }))}
+          />
+        ))}
+        <div className="py-5">
+          <ChoiceGroup<FoodPreference>
+            legend="What do you eat? (11% of the match)"
+            value={values.food_preference}
+            onChange={(food_preference) => setValues((current) => ({ ...current, food_preference }))}
+            options={[
+              { value: 'VEGETARIAN', label: 'Vegetarian' },
+              { value: 'NON_VEGETARIAN', label: 'Non-vegetarian' },
+              { value: 'FLEXIBLE', label: 'Either is fine' },
+            ]}
+          />
         </div>
       </div>
-
-      {renderSlider(
-        '6. Social Preferences',
-        '11% weight',
-        socialPreference,
-        setSocialPreference,
-        '1 = Introverted / Quiet Room',
-        '5 = Extroverted / Welcomes Guests'
+      {error && (
+        <Notice tone="error" className="mb-4">
+          {error}
+        </Notice>
       )}
-
-      {renderSlider(
-        '7. AC Temperature Preference',
-        '11% weight',
-        temperaturePref,
-        setTemperaturePref,
-        '1 = Warm / Cooler only',
-        '5 = Very Cold / Constant AC'
-      )}
-
-      <Button type="submit" variant="primary" size="lg" isLoading={isLoading} style={{ width: '100%', marginTop: '0.5rem' }}>
-        Save 7-Factor Preferences
+      <Button type="submit" isLoading={isSaving} className="w-full sm:w-auto">
+        Save preferences
       </Button>
     </form>
+  );
+};
+
+interface ScaleQuestionProps {
+  label: string;
+  weight: number;
+  low: string;
+  high: string;
+  value: number;
+  onChange: (value: number) => void;
+}
+
+/** Five steps between two described ends, as radio buttons. */
+const ScaleQuestion: React.FC<ScaleQuestionProps> = ({ label, weight, low, high, value, onChange }) => {
+  const name = useId();
+  return (
+    <fieldset className="py-5 first:pt-0">
+      <legend className="float-left mb-3 w-full text-sm font-medium">
+        {label} <span className="font-normal text-muted-foreground">({weight}% of the match)</span>
+      </legend>
+      <div className="clear-both grid grid-cols-5 gap-2">
+        {[1, 2, 3, 4, 5].map((step) => (
+          <label
+            key={step}
+            className={cn(
+              'relative inline-flex min-h-11 items-center justify-center rounded-md border text-sm font-semibold transition-colors',
+              'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
+              step === value
+                ? 'border-accent-text bg-accent-soft text-accent-text'
+                : 'border-border-strong bg-background hover:border-control',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              className="sr-only"
+              checked={step === value}
+              onChange={() => onChange(step)}
+              aria-label={step === 1 ? `1, ${low}` : step === 5 ? `5, ${high}` : String(step)}
+            />
+            {step}
+          </label>
+        ))}
+      </div>
+      <div aria-hidden="true" className="mt-1.5 flex justify-between text-[0.8125rem] text-muted-foreground">
+        <span>{low}</span>
+        <span>{high}</span>
+      </div>
+    </fieldset>
   );
 };

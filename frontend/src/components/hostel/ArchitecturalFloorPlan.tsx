@@ -1,760 +1,191 @@
-import React, { useState, useMemo } from 'react';
-import { FloorRoomDetail } from '../../types/hostel';
-import { Compass, Bed, Wind, Snowflake, Layers, CheckCircle, AlertCircle, Eye } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import type { BedDetail, FloorRoomDetail } from '../../types/hostel';
+import { plural } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { Button } from '../common/Button';
+import { EmptyState } from '../common/Feedback';
+import { ChoiceGroup } from '../common/Field';
+
+type Cooling = 'ALL' | 'AC' | 'COOLER';
 
 interface ArchitecturalFloorPlanProps {
   floorLabel: string;
   blockName: string;
   rooms: FloorRoomDetail[];
   onSelectRoom: (room: FloorRoomDetail) => void;
-  selectedRoomId?: number | null;
 }
 
+const roomNumber = (room: FloorRoomDetail) => Number(room.room_number.match(/\d+$/)?.[0] ?? room.id);
+
+/** Schematic floor: even rooms on one side of the corridor, odd rooms on the other. */
 export const ArchitecturalFloorPlan: React.FC<ArchitecturalFloorPlanProps> = ({
   floorLabel,
   blockName,
   rooms,
   onSelectRoom,
-  selectedRoomId,
 }) => {
-  const [capacityFilter, setCapacityFilter] = useState<number | 'ALL'>('ALL');
-  const [coolingFilter, setCoolingFilter] = useState<'ALL' | 'AC' | 'AIR_COOLED'>('ALL');
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [capacity, setCapacity] = useState(0);
+  const [cooling, setCooling] = useState<Cooling>('ALL');
+  const [onlyVacant, setOnlyVacant] = useState(false);
 
-  // Filter rooms
-  const filteredRooms = useMemo(() => {
-    return rooms.filter((r) => {
-      if (capacityFilter !== 'ALL' && r.capacity !== capacityFilter) return false;
-      if (coolingFilter === 'AC' && !r.is_air_conditioned) return false;
-      if (coolingFilter === 'AIR_COOLED' && r.is_air_conditioned) return false;
-      if (onlyAvailable && r.vacant_beds_count === 0) return false;
-      return true;
-    });
-  }, [rooms, capacityFilter, coolingFilter, onlyAvailable]);
+  const capacities = useMemo(() => [...new Set(rooms.map((r) => r.capacity))].sort((a, b) => a - b), [rooms]);
+  // A size chosen on another floor may not exist here.
+  const activeCapacity = capacities.includes(capacity) ? capacity : 0;
 
-  // Symmetrically divide rooms into North Wing (even numbers) and South Wing (odd numbers)
-  const { northWing, southWing } = useMemo(() => {
-    const north: FloorRoomDetail[] = [];
-    const south: FloorRoomDetail[] = [];
-    filteredRooms.forEach((room) => {
-      // Determine if trailing digits are even or odd
-      const numMatch = room.room_number.match(/\d+$/);
-      const val = numMatch ? parseInt(numMatch[0], 10) : room.id;
-      if (val % 2 === 0) {
-        north.push(room);
-      } else {
-        south.push(room);
-      }
-    });
-    // Sort logically by room number
-    north.sort((a, b) => a.room_number.localeCompare(b.room_number, undefined, { numeric: true }));
-    south.sort((a, b) => a.room_number.localeCompare(b.room_number, undefined, { numeric: true }));
-    return { northWing: north, southWing: south };
-  }, [filteredRooms]);
+  const matches = (room: FloorRoomDetail) =>
+    (activeCapacity === 0 || room.capacity === activeCapacity) &&
+    (cooling === 'ALL' || room.is_air_conditioned === (cooling === 'AC')) &&
+    (!onlyVacant || room.vacant_beds_count > 0);
+
+  const sorted = [...rooms].sort((a, b) => roomNumber(a) - roomNumber(b));
+  const matchCount = rooms.filter(matches).length;
+
+  const reset = () => {
+    setCapacity(0);
+    setCooling('ALL');
+    setOnlyVacant(false);
+  };
+
+  const renderWing = (parity: number, door: 'top' | 'bottom') => (
+    <ul
+      aria-label={parity === 0 ? 'Even-numbered rooms' : 'Odd-numbered rooms'}
+      className="grid grid-cols-2 gap-px bg-foreground/55 md:flex"
+    >
+      {sorted
+        .filter((room) => roomNumber(room) % 2 === parity)
+        .map((room) => (
+          <li key={room.id} className="flex min-w-0 max-md:last:odd:col-span-2" style={{ flex: `${room.capacity + 2} 1 0` }}>
+            <RoomCell room={room} dimmed={!matches(room)} door={door} onSelect={() => onSelectRoom(room)} />
+          </li>
+        ))}
+    </ul>
+  );
 
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-container-low)',
-        border: '1px solid var(--outline-variant)',
-        borderRadius: 'var(--md-sys-shape-corner-large)',
-        overflow: 'hidden',
-        boxShadow: 'var(--md-sys-elevation-1)',
-      }}
-    >
-      {/* Blueprint Top Header & Controls */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          padding: '1.25rem 1.5rem',
-          backgroundColor: 'var(--surface-container)',
-          borderBottom: '1px solid var(--outline-variant)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              backgroundColor: 'var(--primary-container)',
-              border: '1px solid var(--outline-variant)',
-              borderRadius: 'var(--md-sys-shape-corner-medium)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--on-primary-container)',
-            }}
-          >
-            <Compass size={20} strokeWidth={1.8} />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span
-                style={{
-                  fontSize: '0.6875rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
-                  color: 'var(--primary)',
-                }}
-              >
-                2D Architectural Blueprint Plan
-              </span>
-              <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>• REV 4.2</span>
-            </div>
-            <h3
-              style={{
-                fontFamily: 'var(--font-serif)',
-                fontSize: '1.2rem',
-                margin: 0,
-                color: 'var(--ink)',
-                letterSpacing: '-0.01em',
-              }}
-            >
-              {blockName} · {floorLabel} Layout
-            </h3>
-          </div>
-        </div>
-
-        {/* Blueprint Filter Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {/* Seater Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-              Capacity:
-            </span>
-            <div style={{ display: 'flex', border: '1px solid var(--outline-variant)', backgroundColor: 'var(--surface-container-lowest)', borderRadius: 'var(--radius-pill)', overflow: 'hidden' }}>
-              {(['ALL', 1, 2, 3, 4] as const).map((cap) => (
-                <button
-                  key={cap}
-                  type="button"
-                  onClick={() => setCapacityFilter(cap)}
-                  style={{
-                    padding: '0.3rem 0.65rem',
-                    fontSize: '0.75rem',
-                    fontWeight: capacityFilter === cap ? 600 : 400,
-                    backgroundColor: capacityFilter === cap ? 'var(--primary)' : 'transparent',
-                    color: capacityFilter === cap ? 'var(--on-primary)' : 'var(--on-surface)',
-                    border: 'none',
-                    cursor: 'pointer',
-                    transition: 'all var(--transition-fast)',
-                  }}
-                >
-                  {cap === 'ALL' ? 'All' : `${cap}S`}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Cooling Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--on-surface-variant)', fontWeight: 500 }}>
-              Cooling:
-            </span>
-            <div style={{ display: 'flex', border: '1px solid var(--outline-variant)', backgroundColor: 'var(--surface-container-lowest)', borderRadius: 'var(--radius-pill)', overflow: 'hidden' }}>
-              {(['ALL', 'AC', 'AIR_COOLED'] as const).map((cool) => (
-                <button
-                  key={cool}
-                  type="button"
-                  onClick={() => setCoolingFilter(cool)}
-                  style={{
-                    padding: '0.3rem 0.65rem',
-                    fontSize: '0.75rem',
-                    fontWeight: coolingFilter === cool ? 600 : 400,
-                    backgroundColor: coolingFilter === cool ? 'var(--primary)' : 'transparent',
-                    color: coolingFilter === cool ? 'var(--on-primary)' : 'var(--on-surface)',
-                    border: 'none',
-                    cursor: 'pointer',
-                    transition: 'all var(--transition-fast)',
-                  }}
-                >
-                  {cool === 'ALL' ? 'All' : cool === 'AC' ? 'AC' : 'Cooler'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Availability Toggle */}
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              fontSize: '0.75rem',
-              color: 'var(--text)',
-              cursor: 'pointer',
-              userSelect: 'none',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={onlyAvailable}
-              onChange={(e) => setOnlyAvailable(e.target.checked)}
-              style={{ cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-            Vacant Only
-          </label>
-        </div>
+    <section aria-label={`Floor plan of ${blockName}, ${floorLabel}`}>
+      <div className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-4">
+        <ChoiceGroup
+          legend="Beds in the room"
+          value={activeCapacity}
+          onChange={setCapacity}
+          options={[{ value: 0, label: 'Any' }, ...capacities.map((value) => ({ value, label: String(value) }))]}
+        />
+        <ChoiceGroup<Cooling>
+          legend="Cooling"
+          value={cooling}
+          onChange={setCooling}
+          options={[
+            { value: 'ALL', label: 'Any' },
+            { value: 'AC', label: 'AC' },
+            { value: 'COOLER', label: 'Cooler' },
+          ]}
+        />
+        <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium">
+          <input type="checkbox" className="size-5" checked={onlyVacant} onChange={(e) => setOnlyVacant(e.target.checked)} />
+          Vacant beds only
+        </label>
       </div>
 
-      {/* Blueprint Drawing Canvas */}
-      <div
-        style={{
-          padding: '2rem',
-          position: 'relative',
-          overflowX: 'auto',
-          backgroundImage:
-            'radial-gradient(circle, var(--bp-grid-dot) 1px, transparent 1px), radial-gradient(circle, var(--bp-grid-dot) 1px, transparent 1px)',
-          backgroundSize: '24px 24px',
-          backgroundPosition: '0 0, 12px 12px',
-        }}
-      >
-        {/* Architectural Orientation Indicator & Drawing Stamp */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '1.5rem',
-            paddingBottom: '0.75rem',
-            borderBottom: '1px dashed var(--border-strong)',
-          }}
+      {matchCount === 0 ? (
+        <EmptyState
+          title="No room on this floor matches"
+          action={
+            <Button variant="secondary" size="sm" onClick={reset}>
+              Clear filters
+            </Button>
+          }
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span
-              style={{
-                fontFamily: 'monospace',
-                fontSize: '0.6875rem',
-                color: 'var(--text-muted)',
-                letterSpacing: '0.05em',
-              }}
-            >
-              SCALE: 1:100 SCHEMATIC • UNITS: METRIC
-            </span>
-            <span style={{ fontSize: '0.75rem', color: 'var(--border-strong)' }}>|</span>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              Showing {filteredRooms.length} of {rooms.length} Units
-            </span>
+          Try another floor, or clear the filters.
+        </EmptyState>
+      ) : (
+        <div className="overflow-hidden rounded-lg border-2 border-foreground/70 bg-background">
+          {renderWing(0, 'bottom')}
+          <div className="flex min-h-12 items-center justify-center gap-4 border-y border-foreground/55 bg-muted px-4 text-sm text-muted-foreground">
+            Corridor
           </div>
-
-          {/* Blueprint Compass Orientation */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: '0.6875rem',
-              fontWeight: 600,
-              fontFamily: 'monospace',
-              color: 'var(--ink)',
-            }}
-          >
-            <div
-              style={{
-                width: '18px',
-                height: '18px',
-                border: '1px solid var(--ink)',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                position: 'relative',
-              }}
-            >
-              <span style={{ fontSize: '0.625rem', fontWeight: 800, transform: 'translateY(-1px)' }}>N</span>
-            </div>
-            <span>ORIENTATION: NORTH-FACING</span>
-          </div>
+          {renderWing(1, 'top')}
         </div>
+      )}
 
-        {/* Blueprint Layout Schema: North Wing -> Corridor -> South Wing */}
-        <div style={{ minWidth: '880px', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          {/* North Wing Units */}
-          <div>
-            <div
-              style={{
-                fontSize: '0.6875rem',
-                fontWeight: 700,
-                color: 'var(--text-muted)',
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-                marginBottom: '0.5rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-              }}
-            >
-              <div style={{ width: '8px', height: '8px', backgroundColor: 'var(--primary)' }} />
-              North Corridor Wing (Even Units)
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-                gap: '0.85rem',
-              }}
-            >
-              {northWing.map((room) => (
-                <RoomArchitecturalCell
-                  key={room.id}
-                  room={room}
-                  isSelected={selectedRoomId === room.id}
-                  onSelect={() => onSelectRoom(room)}
-                  doorPosition="bottom"
-                />
-              ))}
-              {northWing.length === 0 && (
-                <div
-                  style={{
-                    padding: '1.5rem',
-                    textAlign: 'center',
-                    color: 'var(--text-muted)',
-                    fontSize: '0.8125rem',
-                    fontStyle: 'italic',
-                    gridColumn: '1 / -1',
-                    border: '1px dashed var(--border)',
-                  }}
-                >
-                  No rooms in North Wing match current filter.
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Central Architectural Spine / Corridor */}
-          <div
-            style={{
-              padding: '0.75rem 1.25rem',
-              backgroundColor: 'var(--bp-corridor)',
-              border: '2px dashed var(--outline)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              borderRadius: 'var(--md-sys-shape-corner-medium)',
-              margin: '0.5rem 0',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-              <div
-                style={{
-                  fontFamily: 'monospace',
-                  fontSize: '0.6875rem',
-                  fontWeight: 700,
-                  letterSpacing: '0.08em',
-                  color: 'var(--ink)',
-                  textTransform: 'uppercase',
-                }}
-              >
-                ◀ WEST STAIRWELL & EMERGENCY EXIT
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  fontSize: '0.6875rem',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <Layers size={13} />
-                <span>CORE: 4x HIGH-SPEED ELEVATORS & RO DRINKING ALCOVE</span>
-              </div>
-            </div>
-
-            <div
-              style={{
-                fontFamily: 'monospace',
-                fontSize: '0.6875rem',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                color: 'var(--ink)',
-                textTransform: 'uppercase',
-              }}
-            >
-              MAIN CENTRAL CORRIDOR (WIDTH: 2.40m) ▶
-            </div>
-          </div>
-
-          {/* South Wing Units */}
-          <div>
-            <div
-              style={{
-                fontSize: '0.6875rem',
-                fontWeight: 700,
-                color: 'var(--text-muted)',
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-                marginBottom: '0.5rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-              }}
-            >
-              <div style={{ width: '8px', height: '8px', backgroundColor: 'var(--brand)' }} />
-              South Corridor Wing (Odd Units)
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-                gap: '0.85rem',
-              }}
-            >
-              {southWing.map((room) => (
-                <RoomArchitecturalCell
-                  key={room.id}
-                  room={room}
-                  isSelected={selectedRoomId === room.id}
-                  onSelect={() => onSelectRoom(room)}
-                  doorPosition="top"
-                />
-              ))}
-              {southWing.length === 0 && (
-                <div
-                  style={{
-                    padding: '1.5rem',
-                    textAlign: 'center',
-                    color: 'var(--text-muted)',
-                    fontSize: '0.8125rem',
-                    fontStyle: 'italic',
-                    gridColumn: '1 / -1',
-                    border: '1px dashed var(--border)',
-                  }}
-                >
-                  No rooms in South Wing match current filter.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Blueprint Legend Bar */}
-        <div
-          style={{
-            marginTop: '2rem',
-            padding: '1rem 1.25rem',
-            backgroundColor: 'var(--surface-container-lowest)',
-            border: '1px solid var(--outline-variant)',
-            borderRadius: 'var(--md-sys-shape-corner-large)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '1rem',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
-            <span
-              style={{
-                fontSize: '0.6875rem',
-                fontWeight: 700,
-                color: 'var(--on-surface-variant)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-              }}
-            >
-              Plan Notation:
-            </span>
-
-            {/* Vacant Bed indicator */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem' }}>
-              <div
-                style={{
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: '3px',
-                  backgroundColor: 'var(--md-sys-color-success)',
-                  border: '1px solid var(--md-sys-color-on-success-container)',
-                }}
-              />
-              <span>Vacant Bed Available</span>
-            </div>
-
-            {/* Occupied Bed indicator */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem' }}>
-              <div
-                style={{
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: '3px',
-                  backgroundColor: 'var(--surface-container-highest)',
-                  border: '1px solid var(--outline)',
-                }}
-              />
-              <span style={{ color: 'var(--on-surface-variant)' }}>Occupied Bed</span>
-            </div>
-
-            {/* Door swing arc indicator */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem' }}>
-              <svg width="14" height="14" viewBox="0 0 14 14" style={{ overflow: 'visible' }}>
-                <path d="M 2 12 L 2 2 A 10 10 0 0 1 12 12 Z" fill="none" stroke="var(--primary)" strokeWidth="1.2" strokeDasharray="2,2" />
-                <line x1="2" y1="12" x2="2" y2="2" stroke="var(--on-surface)" strokeWidth="1.5" />
-              </svg>
-              <span>Door Clearance Arc</span>
-            </div>
-
-            {/* Window Lintel */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem' }}>
-              <div style={{ width: '16px', height: '4px', backgroundColor: 'var(--bp-window-bg)', border: '1px solid var(--bp-window-border)' }} />
-              <span>Exterior Fenestration</span>
-            </div>
-          </div>
-
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-            Click any architectural unit to inspect bed slots & tariffs
-          </div>
-        </div>
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+        <span className="inline-flex items-center gap-2">
+          <BedGlyph status="VACANT" /> Vacant bed
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <BedGlyph status="OCCUPIED" /> Not available
+        </span>
+        <span>
+          {matchCount === rooms.length
+            ? `${plural(rooms.length, 'room')} on this floor.`
+            : `${matchCount} of ${plural(rooms.length, 'room')} match.`}{' '}
+          Select a room to see its beds and fee. The layout is a schematic, not to scale.
+        </span>
       </div>
-    </div>
+    </section>
   );
 };
 
-// =============================================================================
-// Architectural Room Unit Cell
-// =============================================================================
-interface RoomArchitecturalCellProps {
+/** A bed seen from above. Beds that are not vacant are also crossed out. */
+const BedGlyph: React.FC<{ status: BedDetail['status'] }> = ({ status }) => {
+  const isVacant = status === 'VACANT';
+  return (
+    <svg viewBox="0 0 16 24" className="h-6 w-4 shrink-0" aria-hidden="true">
+      <rect
+        x="1"
+        y="1"
+        width="14"
+        height="22"
+        rx="2"
+        strokeWidth="1.5"
+        className={isVacant ? 'fill-accent-soft stroke-accent-text' : 'fill-muted stroke-control'}
+      />
+      {isVacant ? (
+        <rect x="4" y="3.500" width="8" height="5" rx="1.500" className="fill-accent-text" />
+      ) : (
+        <path d="M4 7l8 10M12 7L4 17" strokeWidth="1.500" className="stroke-control" />
+      )}
+    </svg>
+  );
+};
+
+interface RoomCellProps {
   room: FloorRoomDetail;
-  isSelected: boolean;
+  dimmed: boolean;
+  door: 'top' | 'bottom';
   onSelect: () => void;
-  doorPosition: 'top' | 'bottom';
 }
 
-const RoomArchitecturalCell: React.FC<RoomArchitecturalCellProps> = ({
-  room,
-  isSelected,
-  onSelect,
-  doorPosition,
-}) => {
-  const [isHovered, setIsHovered] = useState(false);
-  const isAvailable = room.vacant_beds_count > 0;
-
-  return (
-    <div
-      onClick={onSelect}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      style={{
-        position: 'relative',
-        backgroundColor: isSelected ? 'var(--primary-container)' : isHovered ? 'var(--surface-container-lowest)' : 'var(--surface-container-low)',
-        border: `2px solid ${
-          isSelected
-            ? 'var(--primary)'
-            : isHovered
-            ? 'var(--on-surface)'
-            : 'var(--outline-variant)'
-        }`,
-        borderRadius: 'var(--md-sys-shape-corner-medium)',
-        padding: '0.75rem',
-        cursor: 'pointer',
-        transition: 'all 140ms ease-out',
-        boxShadow: isSelected
-          ? '0 0 0 3px var(--md-sys-state-focus)'
-          : isHovered
-          ? 'var(--md-sys-elevation-1)'
-          : 'none',
-      }}
-    >
-      {/* Exterior Window Lintel Marker (Top for North, Bottom for South) */}
-      <div
-        style={{
-          position: 'absolute',
-          [doorPosition === 'bottom' ? 'top' : 'bottom']: '-3px',
-          left: '25%',
-          width: '50%',
-          height: '4px',
-          backgroundColor: 'var(--bp-window-bg)',
-          border: '1px solid var(--bp-window-border)',
-          zIndex: 2,
-        }}
-        title="Exterior Window"
-      />
-
-      {/* Door Swing Marker on Corridor Side */}
-      <div
-        style={{
-          position: 'absolute',
-          [doorPosition === 'bottom' ? 'bottom' : 'top']: '-1px',
-          left: '12px',
-          width: '20px',
-          height: '14px',
-          pointerEvents: 'none',
-          zIndex: 3,
-        }}
-      >
-        <svg width="20" height="14" viewBox="0 0 20 14" style={{ overflow: 'visible' }}>
-          <path
-            d={
-              doorPosition === 'bottom'
-                ? 'M 2 14 A 12 12 0 0 1 14 2'
-                : 'M 2 0 A 12 12 0 0 0 14 12'
-            }
-            fill="none"
-            stroke={isSelected ? 'var(--primary)' : 'var(--tertiary)'}
-            strokeWidth="1.2"
-            strokeDasharray="2,2"
-          />
-          <line
-            x1="2"
-            y1={doorPosition === 'bottom' ? 14 : 0}
-            x2="2"
-            y2={doorPosition === 'bottom' ? 2 : 12}
-            stroke="var(--ink)"
-            strokeWidth="1.8"
-          />
-        </svg>
-      </div>
-
-      {/* Room Identification Line */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          marginBottom: '0.4rem',
-        }}
-      >
-        <div>
-          <span
-            style={{
-              fontFamily: 'monospace',
-              fontSize: '0.625rem',
-              color: 'var(--text-muted)',
-              display: 'block',
-              letterSpacing: '0.04em',
-            }}
-          >
-            UNIT
-          </span>
-          <span
-            style={{
-              fontFamily: 'var(--font-serif)',
-              fontSize: '1.05rem',
-              fontWeight: 700,
-              color: 'var(--ink)',
-              letterSpacing: '-0.02em',
-            }}
-          >
-            {room.room_number}
-          </span>
-        </div>
-
-        {/* Cooling & Seater Badges */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.2rem' }}>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.2rem',
-              padding: '0.15rem 0.45rem',
-              fontSize: '0.625rem',
-              fontWeight: 600,
-              backgroundColor: room.is_air_conditioned ? 'var(--bp-ac-bg)' : 'var(--bp-cool-bg)',
-              color: room.is_air_conditioned ? 'var(--bp-ac-text)' : 'var(--bp-cool-text)',
-              border: `1px solid ${room.is_air_conditioned ? 'var(--bp-ac-border)' : 'var(--bp-cool-border)'}`,
-              borderRadius: 'var(--radius-pill)',
-            }}
-          >
-            {room.is_air_conditioned ? <Snowflake size={10} /> : <Wind size={10} />}
-            {room.capacity}S {room.is_air_conditioned ? 'AC' : 'CL'}
-          </span>
-        </div>
-      </div>
-
-      {/* Bed Bay Vector Visualization */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(${Math.min(room.capacity, 4)}, 1fr)`,
-          gap: '0.35rem',
-          margin: '0.6rem 0 0.5rem',
-          padding: '0.35rem',
-          backgroundColor: 'var(--surface-container-lowest)',
-          border: '1px solid var(--outline-variant)',
-          borderRadius: 'var(--md-sys-shape-corner-small)',
-        }}
-      >
-        {room.beds.map((bed, idx) => {
-          const bedCode = bed.identifier || String.fromCharCode(65 + idx);
-          const isOccupied = bed.status !== 'VACANT';
-          return (
-            <div
-              key={bed.id}
-              title={`Bed ${bedCode}: ${isOccupied ? 'Occupied' : 'Vacant'}`}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '0.3rem 0.1rem',
-                backgroundColor: isOccupied ? 'var(--surface-container-highest)' : 'var(--md-sys-color-success-container)',
-                border: `1px solid ${isOccupied ? 'var(--outline-variant)' : 'var(--md-sys-color-success)'}`,
-                borderRadius: 'var(--md-sys-shape-corner-extra-small)',
-                transition: 'all 100ms ease',
-              }}
-            >
-              <Bed
-                size={12}
-                color={isOccupied ? 'var(--on-surface-variant)' : 'var(--md-sys-color-on-success-container)'}
-                strokeWidth={isOccupied ? 1.5 : 2}
-              />
-              <span
-                style={{
-                  fontSize: '0.5625rem',
-                  fontWeight: 700,
-                  color: isOccupied ? 'var(--on-surface-variant)' : 'var(--md-sys-color-on-success-container)',
-                  marginTop: '0.1rem',
-                }}
-              >
-                {bedCode}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Room Footer Status & Tariff Preview */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          fontSize: '0.6875rem',
-          borderTop: '1px dotted var(--outline-variant)',
-          paddingTop: '0.35rem',
-          marginTop: '0.35rem',
-        }}
-      >
-        <span
-          style={{
-            fontWeight: 600,
-            color: isAvailable ? 'var(--md-sys-color-success)' : 'var(--md-sys-color-error)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.2rem',
-          }}
-        >
-          {isAvailable ? (
-            <>
-              <CheckCircle size={10} />
-              {room.vacant_beds_count} Vacant
-            </>
-          ) : (
-            'Full'
-          )}
-        </span>
-
-        {room.standard_fee && (
-          <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--ink)' }}>
-            ₹{(room.standard_fee / 1000).toFixed(0)}k
-          </span>
-        )}
-      </div>
-    </div>
-  );
-};
+const RoomCell: React.FC<RoomCellProps> = ({ room, dimmed, door, onSelect }) => (
+  <button
+    type="button"
+    disabled={dimmed}
+    onClick={onSelect}
+    aria-haspopup="dialog"
+    aria-label={`Room ${room.room_number}: ${plural(room.capacity, 'bed')}, ${room.vacant_beds_count} vacant, ${
+      room.is_air_conditioned ? 'air conditioned' : 'air cooled'
+    }`}
+    className={cn(
+      'relative flex min-h-40 w-full flex-col gap-3 bg-background px-3 text-left transition-colors focus-visible:z-10 focus-visible:-outline-offset-2',
+      door === 'bottom' ? 'pt-3 pb-5' : 'pt-5 pb-3',
+      dimmed ? 'opacity-45' : 'hover:bg-accent-soft',
+    )}
+  >
+    {/* Gap in the corridor wall where the door is */}
+    <span
+      aria-hidden="true"
+      className={cn('absolute left-4 h-1.5 w-7 bg-accent-brand', door === 'bottom' ? 'bottom-0' : 'top-0')}
+    />
+    <span className="flex items-baseline justify-between gap-2">
+      <span className="font-mono text-lg font-semibold">{room.room_number}</span>
+      <span className="text-[0.8125rem] text-muted-foreground">{room.is_air_conditioned ? 'AC' : 'Cooler'}</span>
+    </span>
+    <span className="flex flex-wrap gap-1.5">
+      {room.beds.map((bed) => (
+        <BedGlyph key={bed.id} status={bed.status} />
+      ))}
+    </span>
+    <span className="mt-auto text-[0.8125rem] font-medium">
+      {room.vacant_beds_count > 0 ? `${room.vacant_beds_count} of ${room.capacity} vacant` : 'Full'}
+    </span>
+  </button>
+);

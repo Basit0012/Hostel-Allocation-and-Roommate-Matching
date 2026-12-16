@@ -1,494 +1,344 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  BedDouble,
-  CheckCircle,
-  Compass,
-  ExternalLink,
-  ShieldCheck,
-  Users,
-  Wrench,
-  XCircle,
-} from 'lucide-react';
-import { livingApi } from '../../api/livingApi';
+import { ExternalLink } from 'lucide-react';
 import { hostelsApi } from '../../api/hostelsApi';
-import { GatePassItem, RMSTicketItem } from '../../types/living';
-import { HostelSummary } from '../../types/hostel';
-import { Card } from '../common/Card';
-import { Badge } from '../common/Badge';
-import { Button } from '../common/Button';
-import { Spinner } from '../common/Spinner';
-import { InlineTableControl } from '../watermelon/InlineTableControl';
-
-interface WardenCommandCenterProps {
-  userEmail: string;
-  role: string;
-}
+import { livingApi } from '../../api/livingApi';
+import type { User } from '../../types/auth';
+import type { HostelSummary } from '../../types/hostel';
+import type { GatePassItem, RMSTicketItem } from '../../types/living';
+import { errorMessage, formatDateTime, formatNumber, plural, shortHostelName } from '@/lib/format';
+import { Badge, type Tone } from '../common/Badge';
+import { Button, buttonClass } from '../common/Button';
+import { Modal } from '../common/Dialog';
+import { EmptyState, ErrorState, Notice, Skeleton } from '../common/Feedback';
+import { Field } from '../common/Field';
+import { Page, PageHeader } from '../layout/Page';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const AWAITING_DECISION = ['SUBMITTED', 'PENDING_PARENT', 'PENDING_WARDEN'];
+const PRIORITY_TONES: Record<string, Tone> = { EMERGENCY: 'danger', HIGH: 'warning', MEDIUM: 'neutral', LOW: 'neutral' };
 
-export const WardenCommandCenter: React.FC<WardenCommandCenterProps> = ({ userEmail, role }) => {
-  const [gatePasses, setGatePasses] = useState<GatePassItem[]>([]);
-  const [rmsTickets, setRmsTickets] = useState<RMSTicketItem[]>([]);
-  const [hostels, setHostels] = useState<HostelSummary[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
+interface DeskData {
+  passes: GatePassItem[];
+  tickets: RMSTicketItem[];
+  hostels: HostelSummary[];
+}
 
-  const loadData = () => {
-    setIsLoading(true);
-    Promise.all([
-      livingApi.getGatePasses().catch(() => ({ gate_passes: [] })),
-      livingApi.getRMSTickets().catch(() => ({ tickets: [] })),
-      hostelsApi.getHostels().catch(() => ({ hostels: [] })),
-    ])
-      .then(([passData, ticketData, hostelData]) => {
-        setGatePasses(passData.gate_passes || []);
-        setRmsTickets(ticketData.tickets || []);
-        setHostels(hostelData.hostels || []);
-      })
-      .finally(() => setIsLoading(false));
-  };
+export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
+  const [data, setData] = useState<DeskData | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  /** "pass-3" or "ticket-3": the item being updated. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<GatePassItem | null>(null);
 
-  useEffect(() => {
-    loadData();
+  const load = useCallback(async () => {
+    setLoadError('');
+    try {
+      const [passes, tickets, hostels] = await Promise.all([
+        livingApi.getGatePasses(),
+        livingApi.getRMSTickets(),
+        hostelsApi.getHostels(),
+      ]);
+      setData({ passes: passes.gate_passes, tickets: tickets.tickets, hostels: hostels.hostels });
+    } catch (err) {
+      setLoadError(errorMessage(err, 'The desk could not be loaded.'));
+    }
   }, []);
 
-  const handleApprovePass = (passId: number) => {
-    setActionLoadingId(passId);
-    livingApi
-      .gatePassAction(passId, 'warden_approve', 'Approved by hostel warden on duty.')
-      .then(() => loadData())
-      .catch((err) => alert(err.message || 'Approval failed.'))
-      .finally(() => setActionLoadingId(null));
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const act = async (key: string, action: () => Promise<unknown>, done: string) => {
+    setBusy(key);
+    setFeedback(null);
+    try {
+      await action();
+      setFeedback({ tone: 'success', text: done });
+      await load();
+    } catch (err) {
+      setFeedback({ tone: 'error', text: errorMessage(err, 'That did not work. Try again.') });
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const handleRejectPass = (passId: number) => {
-    const reason = prompt('Reason for rejecting gate pass:') || 'Rejected by hostel administration.';
-    setActionLoadingId(passId);
-    livingApi
-      .gatePassAction(passId, 'warden_reject', reason)
-      .then(() => loadData())
-      .catch((err) => alert(err.message || 'Rejection failed.'))
-      .finally(() => setActionLoadingId(null));
-  };
+  const isAdmin = user.role === 'ADMIN' || user.is_superuser;
+  const assigned = new Set((user.warden?.hostels ?? []).map((h) => h.code));
+  const hostels = (data?.hostels ?? [])
+    .filter((h) => isAdmin || assigned.has(h.code))
+    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 
-  const handleUpdateTicket = (ticketId: number, status: 'IN_PROGRESS' | 'RESOLVED') => {
-    setActionLoadingId(ticketId);
-    livingApi
-      .updateRMSTicketStatus(ticketId, status, `Updated to ${status} by warden.`)
-      .then(() => loadData())
-      .catch((err) => alert(err.message || 'Ticket update failed.'))
-      .finally(() => setActionLoadingId(null));
-  };
-
-  if (isLoading) return <Spinner label="Loading warden operations command desk..." />;
-
-  const pendingPasses = gatePasses.filter(
-    (p) => p.status === 'SUBMITTED' || p.status === 'PENDING_WARDEN'
-  );
-  const activeOutsidePasses = gatePasses.filter((p) => p.status === 'ACTIVE_OUTSIDE');
-  const activeTickets = rmsTickets.filter(
-    (t) => t.status !== 'RESOLVED' && t.status !== 'CLOSED'
-  );
-
-  const totalBeds = hostels.reduce((acc, h) => acc + h.total_beds, 0);
-  const vacantBeds = hostels.reduce((acc, h) => acc + h.vacant_beds, 0);
-  const occupiedPct = totalBeds > 0 ? Math.round(((totalBeds - vacantBeds) / totalBeds) * 100) : 0;
+  const pending = (data?.passes ?? []).filter((p) => AWAITING_DECISION.includes(p.status));
+  const outside = (data?.passes ?? []).filter((p) => ['ACTIVE_OUTSIDE', 'OVERDUE'].includes(p.status)).length;
+  const openTickets = (data?.tickets ?? [])
+    .filter((t) => t.status !== 'RESOLVED' && t.status !== 'CLOSED')
+    .sort((a, b) => a.sla_deadline.localeCompare(b.sla_deadline));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-      {/* M3 Operations Hero Banner */}
-      <section
-        style={{
-          borderRadius: 'var(--md-sys-shape-corner-extra-large)',
-          padding: '1.75rem',
-          backgroundColor: 'var(--primary-container)',
-          color: 'var(--on-primary-container)',
-          border: '1px solid var(--outline-variant)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1.25rem',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-            <Badge variant="primary" size="sm">Residential Operations</Badge>
-            <Badge variant="info" size="sm">{role}</Badge>
-          </div>
-          <h1 className="m3-display-small" style={{ margin: '0 0 0.35rem', color: 'var(--on-primary-container)' }}>
-            Warden Command Center
-          </h1>
-          <p className="m3-body-medium" style={{ margin: 0, color: 'var(--on-primary-container)', opacity: 0.9 }}>
-            Signed in as <strong>{userEmail}</strong> • Live campus census, gate pass authorizations &amp; RMS SLA dispatch
-          </p>
-        </div>
+    <Page title={isAdmin ? 'Hostel office' : 'Warden desk'} ready={Boolean(data)}>
+      <PageHeader
+        title={isAdmin ? 'Hostel office' : 'Warden desk'}
+        description={
+          isAdmin
+            ? 'Gate passes, maintenance and vacancies for every hostel.'
+            : `Gate passes, maintenance and vacancies for ${hostels.map((h) => h.code).join(', ') || 'your hostels'}.`
+        }
+        actions={
+          <a href={`${API_BASE}/admin/`} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
+            Open the admin site
+            <ExternalLink size={16} aria-hidden="true" />
+            <span className="sr-only">(new tab)</span>
+          </a>
+        }
+      />
 
-        <a
-          href={`${API_BASE}/admin/`}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ textDecoration: 'none' }}
-        >
-          <Button variant="primary" size="md">
-            Open Django Admin Console
-            <ExternalLink size={15} />
-          </Button>
-        </a>
-      </section>
+      {feedback && (
+        <Notice tone={feedback.tone} onDismiss={() => setFeedback(null)} className="mb-5">
+          {feedback.text}
+        </Notice>
+      )}
 
-      {/* Overview Census Metric Bento Cards */}
-      <section className="m3-grid">
-        <Card className="m3-span-3" variant="outlined">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-            <span className="m3-label-medium" style={{ color: 'var(--on-surface-variant)' }}>Campus Bed Capacity</span>
-            <BedDouble size={18} color="var(--primary)" />
-          </div>
-          <div className="m3-headline-medium tabular-nums" style={{ color: 'var(--on-surface)' }}>
-            {totalBeds.toLocaleString('en-IN')} Beds
-          </div>
-          <div className="m3-body-small" style={{ marginTop: '0.25rem' }}>
-            Across {hostels.length} Complex Towers
-          </div>
-        </Card>
-
-        <Card className="m3-span-3" variant="outlined">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-            <span className="m3-label-medium" style={{ color: 'var(--on-surface-variant)' }}>Vacant Slots</span>
-            <CheckCircle size={18} color="var(--md-sys-color-success)" />
-          </div>
-          <div className="m3-headline-medium tabular-nums" style={{ color: 'var(--md-sys-color-success)' }}>
-            {vacantBeds.toLocaleString('en-IN')} Free
-          </div>
-          <div style={{ marginTop: '0.5rem', height: '6px', borderRadius: 'var(--radius-full)', backgroundColor: 'var(--surface-container-highest)', overflow: 'hidden' }}>
-            <div style={{ width: `${occupiedPct}%`, height: '100%', backgroundColor: 'var(--primary)', borderRadius: 'var(--radius-full)' }} />
-          </div>
-        </Card>
-
-        <Card className="m3-span-3" variant="outlined">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-            <span className="m3-label-medium" style={{ color: 'var(--on-surface-variant)' }}>Pending Outing Passes</span>
-            <Users size={18} color="var(--primary)" />
-          </div>
-          <div className="m3-headline-medium tabular-nums" style={{ color: 'var(--primary)' }}>
-            {pendingPasses.length} Pending
-          </div>
-          <div className="m3-body-small" style={{ marginTop: '0.25rem' }}>
-            {activeOutsidePasses.length} residents currently outside
-          </div>
-        </Card>
-
-        <Card className="m3-span-3" variant="outlined">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-            <span className="m3-label-medium" style={{ color: 'var(--on-surface-variant)' }}>Active RMS Tickets</span>
-            <Wrench size={18} color={activeTickets.length > 0 ? 'var(--md-sys-color-warning)' : 'var(--md-sys-color-success)'} />
-          </div>
-          <div
-            className="m3-headline-medium tabular-nums"
-            style={{ color: activeTickets.length > 0 ? 'var(--md-sys-color-warning)' : 'var(--md-sys-color-success)' }}
-          >
-            {activeTickets.length} Open
-          </div>
-          <div className="m3-body-small" style={{ marginTop: '0.25rem' }}>
-            Under active maintenance SLA
-          </div>
-        </Card>
-      </section>
-
-      {/* Two Column Workflow: Gate Passes & RMS Maintenance */}
-      <section className="m3-grid">
-        {/* Outing Gate Pass Approvals Queue */}
-        <Card className="m3-span-6" variant="outlined" style={{ padding: '1.35rem' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '1rem',
-              paddingBottom: '0.75rem',
-              borderBottom: '1px solid var(--outline-variant)',
-              flexWrap: 'wrap',
-              gap: '0.5rem',
-            }}
-          >
-            <div>
-              <span className="m3-label-small" style={{ color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Turnstile Security Authorizations
-              </span>
-              <h3 className="m3-title-large" style={{ margin: '0.15rem 0 0' }}>
-                Gate Pass Approvals Queue
-              </h3>
-            </div>
-            <Badge variant={pendingPasses.length > 0 ? 'warning' : 'success'}>
-              {pendingPasses.length} Requiring Action
-            </Badge>
-          </div>
-
-          {pendingPasses.length === 0 ? (
-            <div
-              style={{
-                padding: '2rem 1rem',
-                textAlign: 'center',
-                backgroundColor: 'var(--surface-container-low)',
-                border: '1px dashed var(--outline-variant)',
-                borderRadius: 'var(--md-sys-shape-corner-large)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '0.5rem',
-              }}
-            >
-              <ShieldCheck size={28} color="var(--md-sys-color-success)" />
-              <div className="m3-body-medium">All student outing requests are reviewed and up-to-date.</div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              {pendingPasses.map((p) => (
-                <div
-                  key={p.id}
-                  style={{
-                    padding: '0.95rem 1rem',
-                    backgroundColor: 'var(--surface-container-low)',
-                    border: '1px solid var(--outline-variant)',
-                    borderRadius: 'var(--md-sys-shape-corner-medium)',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem', marginBottom: '0.35rem' }}>
-                    <strong className="m3-title-small" style={{ color: 'var(--on-surface)' }}>
-                      {(p as GatePassItem & { student_name?: string }).student_name || 'Resident'}
-                    </strong>
-                    <span className="m3-label-small tabular-nums" style={{ fontFamily: 'var(--font-mono)', color: 'var(--on-surface-variant)' }}>
-                      #{(p as GatePassItem & { student_id?: string }).student_id || 'N/A'}
-                    </span>
-                    <Badge variant="neutral" size="sm">{p.pass_type_display}</Badge>
-                  </div>
-
-                  <div className="m3-body-medium" style={{ color: 'var(--on-surface)' }}>
-                    Destination: <strong>{p.destination}</strong>
-                  </div>
-                  <div className="m3-body-small" style={{ marginBottom: '0.65rem' }}>
-                    Reason: &ldquo;{p.reason}&rdquo;
-                  </div>
-
-                  <div
-                    style={{
-                      borderTop: '1px solid var(--outline-variant)',
-                      paddingTop: '0.6rem',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '0.5rem',
-                    }}
-                  >
-                    <span className="m3-body-small tabular-nums">
-                      {new Date(p.departure_date).toLocaleDateString()}  · {' '}
-                      {new Date(p.expected_return_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-
-                    <div style={{ display: 'flex', gap: '0.45rem' }}>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={actionLoadingId === p.id}
-                        onClick={() => handleApprovePass(p.id)}
-                      >
-                        <CheckCircle size={13} />
-                        Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        disabled={actionLoadingId === p.id}
-                        onClick={() => handleRejectPass(p.id)}
-                      >
-                        <XCircle size={13} />
-                        Reject
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        {/* RMS Maintenance Dispatch Queue */}
-        <Card className="m3-span-6" variant="outlined" style={{ padding: '1.35rem' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '1rem',
-              paddingBottom: '0.75rem',
-              borderBottom: '1px solid var(--outline-variant)',
-              flexWrap: 'wrap',
-              gap: '0.5rem',
-            }}
-          >
-            <div>
-              <span className="m3-label-small" style={{ color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Relationship Management System
-              </span>
-              <h3 className="m3-title-large" style={{ margin: '0.15rem 0 0' }}>
-                Room Maintenance Dispatch
-              </h3>
-            </div>
-            <Badge variant={activeTickets.length > 0 ? 'warning' : 'success'}>
-              {activeTickets.length} Active SLA Tasks
-            </Badge>
-          </div>
-
-          {activeTickets.length === 0 ? (
-            <div
-              style={{
-                padding: '2rem 1rem',
-                textAlign: 'center',
-                backgroundColor: 'var(--surface-container-low)',
-                border: '1px dashed var(--outline-variant)',
-                borderRadius: 'var(--md-sys-shape-corner-large)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '0.5rem',
-              }}
-            >
-              <CheckCircle size={28} color="var(--md-sys-color-success)" />
-              <div className="m3-body-medium">Zero room maintenance tickets pending across your towers.</div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              {activeTickets.map((t) => (
-                <div
-                  key={t.id}
-                  style={{
-                    padding: '0.95rem 1rem',
-                    backgroundColor: 'var(--surface-container-low)',
-                    border: '1px solid var(--outline-variant)',
-                    borderRadius: 'var(--md-sys-shape-corner-medium)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.35rem' }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                        <span className="m3-label-small tabular-nums" style={{ fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>
-                          #{t.ticket_number}
-                        </span>
-                        <strong className="m3-title-small" style={{ color: 'var(--on-surface)' }}>
-                          {t.title}
-                        </strong>
+      {loadError ? (
+        <ErrorState title="The desk is not available" message={loadError} onRetry={load} />
+      ) : !data ? (
+        <Skeleton label="Loading the desk" rows={4} rowClassName="h-48" className="grid gap-5 lg:grid-cols-2" />
+      ) : (
+        <>
+          <div data-enter className="grid items-start gap-5 lg:grid-cols-2">
+            <section aria-labelledby="queue-heading" className="panel p-4 sm:p-5">
+              <h2 id="queue-heading" className="text-lg font-semibold">
+                Gate passes to decide ({pending.length})
+              </h2>
+              <p className="mb-3 text-sm text-muted-foreground">{plural(outside, 'resident')} outside campus now</p>
+              {pending.length === 0 ? (
+                <EmptyState title="Nothing to decide">New requests from residents appear here.</EmptyState>
+              ) : (
+                <ul className="divide-y divide-border border-t border-border">
+                  {pending.map((pass) => (
+                    <li key={pass.id} className="py-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-base font-semibold">{pass.student_name}</h3>
+                          <p className="text-sm text-muted-foreground">{pass.student_id}</p>
+                        </div>
+                        <Badge icon={null}>{pass.pass_type_display}</Badge>
                       </div>
-                      <div className="m3-body-small" style={{ color: 'var(--on-surface)' }}>
-                        Room <strong>{t.room_number}</strong> • {t.hostel_name} ({t.category_display})
-                      </div>
-                      <div className="m3-body-small">&ldquo;{t.description}&rdquo;</div>
-                    </div>
-
-                    <Badge variant={t.priority === 'EMERGENCY' ? 'danger' : 'warning'} size="sm">
-                      {t.priority_display}
-                    </Badge>
-                  </div>
-
-                  <div
-                    style={{
-                      borderTop: '1px solid var(--outline-variant)',
-                      paddingTop: '0.6rem',
-                      marginTop: '0.35rem',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '0.5rem',
-                    }}
-                  >
-                    <span className="m3-body-small tabular-nums">
-                      SLA: {new Date(t.sla_deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-
-                    <div style={{ display: 'flex', gap: '0.45rem' }}>
-                      {t.status === 'OPEN' && (
+                      <p className="mt-2 break-words">
+                        {pass.destination}. <span className="text-muted-foreground">{pass.reason}</span>
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {formatDateTime(pass.departure_date)} to {formatDateTime(pass.expected_return_date)}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {pass.parent_consent_at
+                          ? `Parent consent recorded ${formatDateTime(pass.parent_consent_at)}`
+                          : 'Parent consent is not recorded'}
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
                         <Button
                           size="sm"
-                          variant="tonal"
-                          disabled={actionLoadingId === t.id}
-                          onClick={() => handleUpdateTicket(t.id, 'IN_PROGRESS')}
+                          isLoading={busy === `pass-${pass.id}`}
+                          disabled={busy !== null}
+                          aria-label={`Approve the gate pass for ${pass.student_name} to ${pass.destination}`}
+                          onClick={() =>
+                            act(
+                              `pass-${pass.id}`,
+                              () => livingApi.gatePassAction(pass.id, 'warden_approve'),
+                              `Gate pass approved for ${pass.student_name}.`,
+                            )
+                          }
                         >
-                          Mark In Progress
+                          Approve
                         </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={actionLoadingId === t.id}
-                        onClick={() => handleUpdateTicket(t.id, 'RESOLVED')}
-                      >
-                        Mark Resolved
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      </section>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={busy !== null}
+                          aria-haspopup="dialog"
+                          aria-label={`Reject the gate pass for ${pass.student_name} to ${pass.destination}`}
+                          onClick={() => setRejecting(pass)}
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
-      {/* Assigned Residential Complexes Direct Blueprint Navigator */}
-      <section className="space-y-4">
-        <div>
-          <h2 className="m3-headline-small" style={{ margin: 0 }}>
-            Residential Towers · Floor Blueprint Navigator
-          </h2>
-          <p className="m3-body-small" style={{ margin: '0.15rem 0 0' }}>
-            Inspect campus complex occupancy or open any block 2D CAD Floor Plan and live bed roster
-          </p>
-        </div>
+            <section aria-labelledby="tickets-heading" className="panel p-4 sm:p-5">
+              <h2 id="tickets-heading" className="text-lg font-semibold">
+                Open maintenance ({openTickets.length})
+              </h2>
+              <p className="mb-3 text-sm text-muted-foreground">Earliest target time first</p>
+              {openTickets.length === 0 ? (
+                <EmptyState title="No open maintenance">Problems reported by residents appear here.</EmptyState>
+              ) : (
+                <ul className="divide-y divide-border border-t border-border">
+                  {openTickets.map((ticket) => (
+                    <li key={ticket.id} className="py-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <h3 className="min-w-0 text-base font-semibold break-words">{ticket.title}</h3>
+                        <Badge tone={PRIORITY_TONES[ticket.priority]} icon={null}>
+                          {ticket.priority_display}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {ticket.hostel_code}, room {ticket.room_number}, {ticket.category_display}, {ticket.ticket_number}
+                      </p>
+                      <p className="mt-2 break-words">{ticket.description}</p>
+                      <p className={ticket.is_escalated ? 'text-sm font-medium text-bad' : 'text-sm text-muted-foreground'}>
+                        {ticket.is_escalated ? 'Past target time: ' : 'Target time: '}
+                        {formatDateTime(ticket.sla_deadline)}
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          isLoading={busy === `ticket-${ticket.id}`}
+                          disabled={busy !== null}
+                          aria-label={`Mark ${ticket.ticket_number} as resolved`}
+                          onClick={() =>
+                            act(
+                              `ticket-${ticket.id}`,
+                              () => livingApi.updateRMSTicketStatus(ticket.id, 'RESOLVED', 'Resolved by hostel staff.'),
+                              `${ticket.ticket_number} marked as resolved.`,
+                            )
+                          }
+                        >
+                          Mark resolved
+                        </Button>
+                        {ticket.status === 'IN_PROGRESS' ? (
+                          <span className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground">
+                            Work in progress
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy !== null}
+                            aria-label={`Mark ${ticket.ticket_number} as in progress`}
+                            onClick={() =>
+                              act(
+                                `ticket-${ticket.id}`,
+                                () =>
+                                  livingApi.updateRMSTicketStatus(ticket.id, 'IN_PROGRESS', 'Work started by hostel staff.'),
+                                `${ticket.ticket_number} marked as in progress.`,
+                              )
+                            }
+                          >
+                            Start work
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
 
-        <InlineTableControl
-          allowEdit={false}
-          data={hostels.map((h) => ({
-            id: h.id,
-            code: h.code,
-            name: h.name,
-            policy: h.gender_policy_display,
-            occupancy: `${h.vacant_beds} / ${h.total_beds} vacant (${h.occupancy_pct}%)`,
-            blueprint: h.id,
-          }))}
-          columns={[
-            {
-              key: 'code',
-              label: 'Block',
-              editable: false,
-              render: (row) => <span className="font-mono font-semibold text-foreground">{row.code}</span>,
-            },
-            { key: 'name', label: 'Hostel Complex', editable: false },
-            { key: 'policy', label: 'Wing Policy', editable: false },
-            {
-              key: 'occupancy',
-              label: 'Vacancy',
-              editable: false,
-              render: (row) => <span className="font-mono text-xs tabular-nums">{row.occupancy}</span>,
-            },
-            {
-              key: 'blueprint',
-              label: 'Action',
-              align: 'right',
-              editable: false,
-              render: (row) => (
-                <Link
-                  to={`/hostels/${row.blueprint}`}
-                  className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted"
-                >
-                  <Compass size={12} />
-                  Open CAD Plan
-                </Link>
-              ),
-            },
-          ]}
+          <section data-enter aria-labelledby="vacancy-heading" className="mt-10">
+            <h2 id="vacancy-heading" className="mb-3 text-lg font-semibold">
+              Vacancies
+            </h2>
+            {hostels.length === 0 ? (
+              <EmptyState title="No hostels assigned">An administrator can assign hostels to you on the admin site.</EmptyState>
+            ) : (
+              <VacancyTable hostels={hostels} />
+            )}
+          </section>
+        </>
+      )}
+
+      <Modal
+        isOpen={Boolean(rejecting)}
+        onClose={() => setRejecting(null)}
+        title="Reject this gate pass?"
+        description={rejecting ? `${rejecting.student_name}, ${rejecting.destination}` : undefined}
+      >
+        <RejectForm
+          onSubmit={(reason) => {
+            const pass = rejecting;
+            setRejecting(null);
+            if (pass) {
+              void act(
+                `pass-${pass.id}`,
+                () => livingApi.gatePassAction(pass.id, 'warden_reject', reason),
+                `Gate pass rejected for ${pass.student_name}.`,
+              );
+            }
+          }}
         />
-      </section>
-    </div>
+      </Modal>
+    </Page>
   );
 };
+
+const RejectForm: React.FC<{ onSubmit: (reason: string) => void }> = ({ onSubmit }) => {
+  const [reason, setReason] = useState('');
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (reason.trim()) onSubmit(reason.trim());
+      }}
+    >
+      <Field label="Reason" hint="The student will see this.">
+        {(control) => (
+          <textarea
+            {...control}
+            data-autofocus
+            required
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        )}
+      </Field>
+      <Button type="submit" variant="danger" className="mt-4 w-full">
+        Reject the pass
+      </Button>
+    </form>
+  );
+};
+
+const VacancyTable: React.FC<{ hostels: HostelSummary[] }> = ({ hostels }) => (
+  <div className="panel overflow-hidden">
+    <table className="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Hostel</th>
+          <th scope="col" className="max-sm:hidden">
+            Residents
+          </th>
+          <th scope="col" className="text-right">
+            Vacant beds
+          </th>
+          <th scope="col" className="text-right">
+            Occupied
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {hostels.map((hostel) => (
+          <tr key={hostel.id}>
+            <td>
+              <Link to={`/hostels/${hostel.id}`} className="text-link">
+                {hostel.code}
+              </Link>{' '}
+              <span className="max-sm:block">{shortHostelName(hostel.name)}</span>
+            </td>
+            <td className="max-sm:hidden">{hostel.gender_policy_display}</td>
+            <td className="text-right">
+              {formatNumber(hostel.vacant_beds)} of {formatNumber(hostel.total_beds)}
+            </td>
+            <td className="text-right">{formatNumber(hostel.total_beds - hostel.vacant_beds)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);

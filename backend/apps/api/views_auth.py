@@ -1,7 +1,7 @@
 """
 API Authentication Views: Session-based auth, user identity, login, logout, and student registration.
 """
-import json
+import logging
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
@@ -13,6 +13,9 @@ from apps.accounts.forms import StudentRegistrationForm
 from apps.accounts.models import Role
 from apps.roommates.models import RoommatePreference
 from apps.allocations.models import Allocation
+from .utils import error_text, parse_json_object, text_field
+
+logger = logging.getLogger(__name__)
 
 
 def _serialize_user(user, request=None):
@@ -117,15 +120,12 @@ def csrf_view(request):
 @require_POST
 def login_view(request):
     """Authenticate user with email or Student ID."""
-    try:
-        body = json.loads(request.body.decode('utf-8'))
-    except Exception:
-        body = request.POST
+    body = parse_json_object(request)
 
-    identifier = (body.get('email_or_id') or body.get('username') or body.get('email', '')).strip()
+    identifier = text_field(body, 'email_or_id', 'username', 'email')
     password = body.get('password', '')
 
-    if not identifier or not password:
+    if not identifier or not isinstance(password, str) or not password:
         return JsonResponse({'error': 'Email / Student ID and Password are required.'}, status=400)
 
     user = authenticate(request, username=identifier, password=password)
@@ -153,10 +153,7 @@ def logout_view(request):
 @require_POST
 def register_view(request):
     """Verifies student against registry and creates claimed account."""
-    try:
-        body = json.loads(request.body.decode('utf-8'))
-    except Exception:
-        body = request.POST
+    body = parse_json_object(request)
 
     form = StudentRegistrationForm(body)
     if not form.is_valid():
@@ -173,7 +170,8 @@ def register_view(request):
             'csrf_token': get_token(request)
         }, status=201)
     except ValidationError as e:
-        msg = e.message if hasattr(e, 'message') else str(e)
+        msg = error_text(e)
         return JsonResponse({'error': msg}, status=400)
-    except Exception as e:
-        return JsonResponse({'error': f'Registration failed: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('Student registration failed')
+        return JsonResponse({'error': 'Registration could not be completed. Please try again.'}, status=500)

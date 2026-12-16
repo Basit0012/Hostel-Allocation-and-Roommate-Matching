@@ -85,6 +85,11 @@ class Command(BaseCommand):
             }
         )
 
+        # Re-running the command reopens a demo cycle whose application window has passed
+        if cycle.application_end < timezone.now():
+            cycle.application_end = timezone.now() + datetime.timedelta(days=30)
+            cycle.save(update_fields=['application_end'])
+
         # 3. Facilities
         fac_wifi, _ = Facility.objects.get_or_create(name='High-Speed Wi-Fi', defaults={'description': 'High-speed wireless internet connection.'})
         fac_ac, _ = Facility.objects.get_or_create(name='Air Conditioning', defaults={'description': 'Climate-controlled air conditioning.'})
@@ -350,6 +355,24 @@ class Command(BaseCommand):
                 'pref': {'sleep': 2, 'clean': 5, 'study': 2, 'noise': 1, 'food': FoodPreference.FLEXIBLE, 'social': 2, 'temp': 3}
             },
         ]
+
+        # Registry records without an account yet, so the "claim your account" flow can be tried
+        for student_id, name, gender in (
+            ('12400101', 'Karan Mehta', Gender.MALE),
+            ('12400102', 'Sneha Rao', Gender.FEMALE),
+        ):
+            StudentRegistry.objects.get_or_create(
+                student_id=student_id,
+                defaults={
+                    'full_name': name,
+                    'institutional_email': f"{name.lower().replace(' ', '.')}@lpu.in",
+                    'gender': gender,
+                    'date_of_birth': datetime.date(2005, 1, 1),
+                    'branch': branch_cse,
+                    'batch': batch_2025,
+                    'enrollment_status': EnrollmentStatus.ACTIVE,
+                },
+            )
 
         created_students = []
         for s in students_data:

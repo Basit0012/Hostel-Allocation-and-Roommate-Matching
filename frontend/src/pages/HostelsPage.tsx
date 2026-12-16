@@ -1,222 +1,171 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronRight, Search } from 'lucide-react';
 import { hostelsApi } from '../api/hostelsApi';
-import { HostelSummary } from '../types/hostel';
-import { HostelCard } from '../components/hostel/HostelCard';
-import { Spinner } from '../components/common/Spinner';
-import { Card } from '../components/common/Card';
+import { useAuth } from '../context/AuthContext';
+import type { HostelSummary } from '../types/hostel';
+import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
-import { RippleOverlay, useM3Ripple } from '../components/common/Ripple';
+import { EmptyState, ErrorState, Skeleton } from '../components/common/Feedback';
+import { ChoiceGroup, Field } from '../components/common/Field';
+import { VacancyMeter } from '../components/hostel/VacancyMeter';
+import { Page, PageHeader } from '../components/layout/Page';
+import { errorMessage, formatNumber, formatRupees, plural, shortHostelName } from '@/lib/format';
 
-type GenderTab = 'ALL' | 'MALE' | 'FEMALE';
+type GenderFilter = 'ALL' | 'MALE' | 'FEMALE';
 type SortKey = 'CODE' | 'VACANT' | 'FEE';
 
 export const HostelsPage: React.FC = () => {
+  const { user } = useAuth();
   const [hostels, setHostels] = useState<HostelSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  const [genderFilter, setGenderFilter] = useState<GenderTab>('ALL');
+  const [picked, setPicked] = useState<GenderFilter | null>(null);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('CODE');
-  const { ripples, triggerRipple } = useM3Ripple();
 
-  useEffect(() => {
+  // Students start on the hostels they can apply to.
+  const ownGender = user?.student?.gender;
+  const gender = picked ?? (ownGender === 'MALE' || ownGender === 'FEMALE' ? ownGender : 'ALL');
+
+  const load = useCallback(() => {
     setIsLoading(true);
+    setError('');
     hostelsApi
       .getHostels()
-      .then((data) => {
-        setHostels(data.hostels);
-        setError('');
-      })
-      .catch((err) => setError(err.message || 'Failed to load residential hostels.'))
+      .then((data) => setHostels(data.hostels))
+      .catch((err) => setError(errorMessage(err, 'The hostel list could not be loaded.')))
       .finally(() => setIsLoading(false));
   }, []);
 
-  const filteredHostels = useMemo(() => {
+  useEffect(load, [load]);
+
+  const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = hostels.filter((h) => {
-      if (genderFilter !== 'ALL' && h.gender_policy !== genderFilter) return false;
-      if (q) {
-        return (
-          h.name.toLowerCase().includes(q) ||
-          h.code.toLowerCase().includes(q) ||
-          h.description.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    return hostels
+      .filter((h) => gender === 'ALL' || h.gender_policy === gender || h.gender_policy === 'CO_ED')
+      .filter((h) => !q || `${h.name} ${h.code} ${h.description}`.toLowerCase().includes(q))
+      .sort((a, b) => {
+        if (sortBy === 'VACANT') return b.vacant_beds - a.vacant_beds;
+        if (sortBy === 'FEE') return (a.min_standard_fee ?? Infinity) - (b.min_standard_fee ?? Infinity);
+        return a.code.localeCompare(b.code, undefined, { numeric: true });
+      });
+  }, [hostels, gender, search, sortBy]);
 
-    return [...list].sort((a, b) => {
-      if (sortBy === 'VACANT') return b.vacant_beds - a.vacant_beds;
-      if (sortBy === 'FEE') return (a.min_standard_fee ?? Infinity) - (b.min_standard_fee ?? Infinity);
-      return a.code.localeCompare(b.code, undefined, { numeric: true });
-    });
-  }, [hostels, genderFilter, search, sortBy]);
-
-  const totalVacant = useMemo(
-    () => filteredHostels.reduce((acc, item) => acc + item.vacant_beds, 0),
-    [filteredHostels],
-  );
+  const vacantBeds = visible.reduce((sum, h) => sum + h.vacant_beds, 0);
 
   return (
-    <div className="container">
-      {/* Tonal M3 Page Header */}
-      <section className="m3-tonal-banner">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-end',
-            flexWrap: 'wrap',
-            gap: '1rem',
-          }}
-        >
-          <div>
-            <span className="m3-eyebrow-pill" style={{ marginBottom: '0.75rem' }}>
-              <Building2 size={13} />
-              Campus Housing Directory
-            </span>
-            <h1 className="m3-headline-medium" style={{ margin: '0.25rem 0 0.4rem', color: 'var(--on-surface)' }}>
-              14 Residential Hostel Complexes
-            </h1>
-            <p className="m3-body-medium" style={{ margin: 0, color: 'var(--on-surface-variant)', maxWidth: '62ch' }}>
-              Compare real-time bed vacancies, AC and Air-Cooled room availability, and tariff floors across all Boys (BH-1 to BH-8) and Girls (GH-1 to GH-6) campus towers.
-            </p>
-          </div>
+    <Page title="Hostels" ready={!isLoading}>
+      <PageHeader
+        title="Hostels"
+        description="Compare vacancies, cooling and fees, then open a hostel to see its floor plan."
+      />
 
-          {!isLoading && !error && (
-            <div
-              style={{
-                display: 'flex',
-                gap: '1.25rem',
-                padding: '0.75rem 1.15rem',
-                borderRadius: 'var(--md-sys-shape-corner-large)',
-                backgroundColor: 'var(--surface)',
-                border: '1px solid var(--outline-variant)',
-              }}
-            >
-              <div>
-                <div className="m3-label-small" style={{ color: 'var(--on-surface-variant)', textTransform: 'uppercase' }}>
-                  Towers Shown
-                </div>
-                <div className="m3-title-large tabular-nums" style={{ color: 'var(--on-surface)', fontWeight: 700 }}>
-                  {filteredHostels.length}
-                </div>
-              </div>
-              <div style={{ borderLeft: '1px solid var(--outline-variant)', paddingLeft: '1.25rem' }}>
-                <div className="m3-label-small" style={{ color: 'var(--on-surface-variant)', textTransform: 'uppercase' }}>
-                  Open Beds
-                </div>
-                <div className="m3-title-large tabular-nums" style={{ color: 'var(--status-success)', fontWeight: 700 }}>
-                  {totalVacant.toLocaleString('en-IN')}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Filter & Search Toolbar */}
-      <Card variant="outlined" style={{ marginBottom: '1.5rem', padding: '0.95rem 1.1rem' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '0.85rem',
-          }}
-        >
-          {/* Segmented Wing Filter */}
-          <div className="m3-segmented">
-            {([
-              { id: 'ALL', label: 'All Towers (14)' },
-              { id: 'MALE', label: 'Boys (BH)' },
-              { id: 'FEMALE', label: 'Girls (GH)' },
-            ] as const).map((tab) => {
-              const isActive = genderFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className={`m3-segmented-btn ${isActive ? 'is-active' : ''}`}
-                  onPointerDown={triggerRipple}
-                  onClick={() => setGenderFilter(tab.id)}
-                >
-                  <RippleOverlay
-                    ripples={ripples}
-                    color={isActive ? 'var(--md-sys-ripple-on-primary)' : 'var(--md-sys-ripple-color)'}
-                  />
-                  <span style={{ position: 'relative', zIndex: 1 }}>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', flex: 1, justifyContent: 'flex-end' }}>
-            <div className="m3-search-shell" style={{ maxWidth: '340px' }}>
+      <div data-enter className="mb-5 grid items-end gap-4 md:grid-cols-[auto_minmax(0,1fr)_13rem]">
+        <ChoiceGroup<GenderFilter>
+          legend="Residents"
+          value={gender}
+          onChange={setPicked}
+          options={[
+            { value: 'ALL', label: 'All' },
+            { value: 'MALE', label: 'Boys' },
+            { value: 'FEMALE', label: 'Girls' },
+          ]}
+        />
+        <Field label="Search">
+          {(control) => (
+            <div className="relative">
               <Search
-                size={16}
-                color="var(--on-surface-variant)"
-                style={{ position: 'absolute', left: '0.95rem', pointerEvents: 'none' }}
+                size={17}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <input
-                type="text"
-                className="m3-search-input"
-                placeholder="Search BH-1, GH-3, studio..."
+                {...control}
+                type="search"
+                style={{ paddingLeft: '2.5rem' }}
+                placeholder="Name or code, such as BH-1"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-
-            <select
-              aria-label="Sort Hostels"
-              className="m3-field-control"
-              style={{ width: 'auto', minWidth: '175px', borderRadius: 'var(--radius-pill)' }}
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortKey)}
-            >
-              <option value="CODE">Sort: Tower Code</option>
-              <option value="VACANT">Sort: Most Vacant Beds</option>
-              <option value="FEE">Sort: Lowest Fee First</option>
+          )}
+        </Field>
+        <Field label="Sort by">
+          {(control) => (
+            <select {...control} value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)}>
+              <option value="CODE">Hostel code</option>
+              <option value="VACANT">Most vacant beds</option>
+              <option value="FEE">Lowest fee</option>
             </select>
-          </div>
-        </div>
-      </Card>
+          )}
+        </Field>
+      </div>
 
-      {/* Tower Results */}
       {isLoading ? (
-        <Spinner label="Loading campus housing complexes..." />
+        <Skeleton label="Loading hostels" rows={6} rowClassName="h-24" />
       ) : error ? (
-        <Card variant="outlined" style={{ padding: '2rem', textAlign: 'center', color: 'var(--status-danger)' }}>
-          {error}
-        </Card>
-      ) : filteredHostels.length === 0 ? (
-        <Card variant="outlined" style={{ padding: '3rem 1.5rem', textAlign: 'center' }}>
-          <h3 className="m3-title-large" style={{ margin: '0 0 0.4rem', color: 'var(--on-surface)' }}>
-            No Matching Hostel Towers
-          </h3>
-          <p className="m3-body-medium" style={{ margin: '0 0 1.25rem', color: 'var(--on-surface-variant)' }}>
-            No residential tower matched your current search or gender wing filter.
-          </p>
-          <Button
-            variant="tonal"
-            size="sm"
-            onClick={() => {
-              setGenderFilter('ALL');
-              setSearch('');
-            }}
-          >
-            Reset Directory Filters
-          </Button>
-        </Card>
+        <ErrorState title="Hostels are not available" message={error} onRetry={load} />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          title="No hostel matches your search"
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setPicked('ALL');
+                setSearch('');
+              }}
+            >
+              Show all hostels
+            </Button>
+          }
+        >
+          Check the spelling, or search by code such as BH-1 or GH-3.
+        </EmptyState>
       ) : (
-        <div className="m3-catalog-grid">
-          {filteredHostels.map((hostel) => (
-            <HostelCard key={hostel.id} hostel={hostel} />
-          ))}
-        </div>
+        <section data-enter aria-label="Hostel list">
+          <p className="mb-3 text-sm text-muted-foreground" aria-live="polite">
+            {plural(visible.length, 'hostel')}, {plural(vacantBeds, 'vacant bed')}
+          </p>
+          <ul className="panel divide-y divide-border overflow-hidden">
+            {visible.map((hostel) => (
+              <HostelRow key={hostel.id} hostel={hostel} />
+            ))}
+          </ul>
+        </section>
       )}
-    </div>
+    </Page>
   );
 };
+
+const HostelRow: React.FC<{ hostel: HostelSummary }> = ({ hostel }) => (
+  <li>
+    <Link
+      to={`/hostels/${hostel.id}`}
+      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-3 px-4 py-4 transition-colors hover:bg-muted focus-visible:-outline-offset-2 sm:px-5 lg:grid-cols-[minmax(0,1fr)_10rem_9.5rem_auto]"
+    >
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className="font-mono text-sm font-semibold text-accent-text">{hostel.code}</span>
+          <h2 className="text-base font-semibold">{shortHostelName(hostel.name)}</h2>
+          {hostel.status !== 'ACTIVE' && <Badge tone="warning">{hostel.status_display}</Badge>}
+        </div>
+        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{hostel.description}</p>
+      </div>
+      <ChevronRight
+        size={20}
+        aria-hidden="true"
+        className="text-muted-foreground transition-transform group-hover:translate-x-0.5 lg:order-last"
+      />
+      <VacancyMeter vacant={hostel.vacant_beds} total={hostel.total_beds} className="max-lg:col-span-2" />
+      <div className="text-sm max-lg:col-span-2">
+        <p className="font-semibold">From {formatRupees(hostel.min_standard_fee)}</p>
+        <p className="text-muted-foreground">
+          {formatNumber(hostel.ac_rooms_count)} AC, {formatNumber(hostel.cooler_rooms_count)} cooler rooms
+        </p>
+      </div>
+    </Link>
+  </li>
+);

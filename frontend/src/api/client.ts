@@ -31,6 +31,28 @@ export async function getCsrfToken(forceRefresh = false): Promise<string> {
   return token || '';
 }
 
+/** A failed request, with messages that are safe to show to the person using the portal. */
+export class ApiError extends Error {
+  readonly status: number;
+  /** Messages per form field, when the server reports them. */
+  readonly fields: Record<string, string>;
+
+  constructor(message: string, status: number, fields: Record<string, string> = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.fields = fields;
+  }
+}
+
+function fallbackMessage(status: number): string {
+  if (status === 401) return 'Your session has ended. Sign in again to continue.';
+  if (status === 403) return 'Your account does not have access to this.';
+  if (status === 404) return 'This record could not be found.';
+  if (status >= 500) return 'The server could not complete this request. Try again in a moment.';
+  return 'The request could not be completed.';
+}
+
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
   _isRetry?: boolean;
@@ -67,48 +89,37 @@ export async function apiClient<T>(endpoint: string, options: RequestOptions = {
     }
   }
 
-  const response = await fetch(url, {
-    ...options,
-    method,
-    headers,
-    credentials: 'include',
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...options, method, headers, credentials: 'include' });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    throw new ApiError('The server could not be reached. Check your connection and try again.', 0);
+  }
 
   const contentType = response.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');
   const data = isJson ? await response.json() : await response.text();
 
   if (!response.ok) {
-    // If CSRF token mismatch / 403 on state-modifying requests, retry once with a freshly requested token
-    if (response.status === 403 && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !options._isRetry) {
-      const freshToken = await getCsrfToken(true);
-      if (freshToken) {
-        return apiClient<T>(endpoint, {
-          ...options,
-          _isRetry: true,
-          headers: {
-            ...headers,
-            'X-CSRFToken': freshToken,
-          },
-        });
-      }
+    // Django answers a stale CSRF token with an HTML page; the API's own refusals are JSON.
+    const isCsrfFailure =
+      response.status === 403 && !isJson && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+    if (isCsrfFailure && !options._isRetry) {
+      return apiClient<T>(endpoint, { ...options, _isRetry: true });
     }
 
-    let errorMsg = `Request failed with status ${response.status}`;
-    if (data && typeof data === 'object') {
-      const payload = data as { error?: string; errors?: Record<string, string[] | string> };
-      const fieldDetails = payload.errors
-        ? Object.entries(payload.errors)
-            .flatMap(([, msgs]) => (Array.isArray(msgs) ? msgs : [msgs]))
-            .filter(Boolean)
-        : [];
-      if (fieldDetails.length > 0) {
-        errorMsg = fieldDetails.join(' ');
-      } else if (payload.error) {
-        errorMsg = payload.error;
-      }
-    }
-    throw new Error(errorMsg);
+    const payload = (isJson && data && typeof data === 'object' ? data : {}) as {
+      error?: string;
+      errors?: Record<string, string[] | string>;
+    };
+    const fields = Object.fromEntries(
+      Object.entries(payload.errors ?? {})
+        .map(([name, messages]) => [name, [messages].flat().filter(Boolean).join(' ')])
+        .filter(([, message]) => message),
+    );
+    const message = Object.values(fields).join(' ') || payload.error || fallbackMessage(response.status);
+    throw new ApiError(message, response.status, fields);
   }
 
   return data as T;

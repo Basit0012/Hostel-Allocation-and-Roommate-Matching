@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.students.models import StudentProfile
-from apps.hostels.models import Hostel, Room
+from apps.hostels.models import BedStatus, Hostel, Room, RoomStatus
 from apps.notifications.models import Notification, NotificationType
 from apps.applications.models import (
     AccommodationCycle,
@@ -49,6 +49,14 @@ def submit_hostel_application(
     priorities = [c.get('priority') for c in choices_data]
     if len(priorities) != len(set(priorities)):
         raise ValidationError(_('Each choice must have a unique priority rank (1, 2, or 3).'))
+    if any(p not in (1, 2, 3) for p in priorities):
+        raise ValidationError(_('Choice priority must be 1, 2, or 3.'))
+
+    # The same hostel may be listed twice only when each choice names a different room
+    targets = [(c['hostel'].pk, c['room'].pk if c.get('room') else None)
+               for c in choices_data if isinstance(c.get('hostel'), Hostel)]
+    if len(targets) != len(set(targets)):
+        raise ValidationError(_('Each choice must be a different hostel or room.'))
 
     # 4. Validate each choice
     validated_choices = []
@@ -74,6 +82,9 @@ def submit_hostel_application(
                 raise ValidationError(_('Invalid room selection.'))
             if room.floor.block.hostel_id != hostel.id:
                 raise ValidationError(_(f'Room {room.room_number} does not belong to hostel {hostel.name}.'))
+            bed_statuses = list(room.beds.values_list('status', flat=True))
+            if room.status != RoomStatus.AVAILABLE or (bed_statuses and BedStatus.VACANT not in bed_statuses):
+                raise ValidationError(_(f'Room {room.room_number} in {hostel.name} has no vacant beds. Choose another room.'))
 
         validated_choices.append({
             'priority': priority,
@@ -83,11 +94,27 @@ def submit_hostel_application(
 
     # 5. Atomic transaction execution
     with transaction.atomic():
-        application = HostelApplication.objects.create(
-            student=student,
-            cycle=cycle,
-            status=ApplicationStatus.SUBMITTED
-        )
+        # One row per student per cycle (Rule 6): a rejected or cancelled application is
+        # reopened with the new choices, and its history is kept.
+        application = HostelApplication.objects.select_for_update().filter(student=student, cycle=cycle).first()
+        previous_status = 'DRAFT'
+        if application:
+            if application.status not in (ApplicationStatus.CANCELLED, ApplicationStatus.REJECTED):
+                raise ValidationError(_(f'You already have an active application for {cycle.name}.'))
+            previous_status = application.status
+            application.status = ApplicationStatus.SUBMITTED
+            application.submitted_at = timezone.now()
+            application.reviewed_by = None
+            application.reviewed_at = None
+            application.review_notes = ''
+            application.save()
+            application.choices.all().delete()
+        else:
+            application = HostelApplication.objects.create(
+                student=student,
+                cycle=cycle,
+                status=ApplicationStatus.SUBMITTED
+            )
 
         for choice in validated_choices:
             ApplicationChoice.objects.create(
@@ -99,9 +126,9 @@ def submit_hostel_application(
 
         ApplicationStatusHistory.objects.create(
             application=application,
-            from_status='DRAFT',
+            from_status=previous_status,
             to_status=ApplicationStatus.SUBMITTED,
-            notes='Initial student application submitted.'
+            notes='Initial student application submitted.' if previous_status == 'DRAFT' else 'Student reapplied with new choices.'
         )
 
         Notification.objects.create(

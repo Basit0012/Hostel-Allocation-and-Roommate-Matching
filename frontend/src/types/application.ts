@@ -36,6 +36,8 @@ export interface CycleInfo {
   start_date: string;
   end_date: string;
   is_active: boolean;
+  /** Within its dates, so applications are accepted today. */
+  is_open: boolean;
 }
 
 export interface CampusStats {

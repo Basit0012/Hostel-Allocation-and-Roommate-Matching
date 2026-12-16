@@ -1,340 +1,277 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Plus, QrCode } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { livingApi } from '../../api/livingApi';
-import { GatePassItem, PassType } from '../../types/living';
-import { QrCode, Plus, ShieldCheck } from 'lucide-react';
+import type { GatePassItem, PassType } from '../../types/living';
+import { errorMessage, formatDateTime } from '@/lib/format';
+import { Badge, StatusBadge } from '../common/Badge';
 import { Button } from '../common/Button';
-import { Badge } from '../common/Badge';
-import { Card } from '../common/Card';
-import { Modal } from '../common/Modal';
+import { Modal } from '../common/Dialog';
+import { EmptyState, ErrorState, Notice, Skeleton } from '../common/Feedback';
+import { Field } from '../common/Field';
 
-export const GatePassWidget: React.FC = () => {
-  const [passes, setPasses] = useState<GatePassItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [selectedPassForQr, setSelectedPassForQr] = useState<GatePassItem | null>(null);
+const AWAITING_DECISION = ['SUBMITTED', 'PENDING_PARENT', 'PENDING_WARDEN'];
+const COLLAPSED = 3;
 
-  const [passType, setPassType] = useState<PassType>('DAY_PASS');
-  const [destination, setDestination] = useState('');
-  const [reason, setReason] = useState('');
-  const [departureDate, setDepartureDate] = useState('');
-  const [expectedReturnDate, setExpectedReturnDate] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+/** Local wall-clock time in the format datetime-local inputs use. */
+const toLocalInput = (date: Date) =>
+  new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
-  const loadPasses = () => {
-    setIsLoading(true);
-    livingApi
+export const GatePassWidget: React.FC<{ canRequest: boolean }> = ({ canRequest }) => {
+  const [passes, setPasses] = useState<GatePassItem[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [shownPass, setShownPass] = useState<GatePassItem | null>(null);
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
+
+  const load = useCallback(() => {
+    setLoadError('');
+    return livingApi
       .getGatePasses()
-      .then((res) => setPasses(res.gate_passes || []))
-      .catch((err) => console.error('Failed to load gate passes:', err))
-      .finally(() => setIsLoading(false));
-  };
-
-  useEffect(() => {
-    loadPasses();
+      .then((res) => setPasses(res.gate_passes))
+      .catch((err) => setLoadError(errorMessage(err, 'Your gate passes could not be loaded.')));
   }, []);
 
-  const handleCreatePass = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!destination || !reason || !departureDate || !expectedReturnDate) {
-      setErrorMsg('Please fill in all fields.');
-      return;
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const cancel = async (pass: GatePassItem) => {
+    setCancellingId(pass.id);
+    setFeedback(null);
+    try {
+      await livingApi.gatePassAction(pass.id, 'cancel');
+      setFeedback({ tone: 'success', text: `Your request for ${pass.destination} is cancelled.` });
+      await load();
+    } catch (err) {
+      setFeedback({ tone: 'error', text: errorMessage(err, 'The request could not be cancelled.') });
+    } finally {
+      setCancellingId(null);
     }
-    setSubmitting(true);
-    setErrorMsg('');
-    livingApi
-      .createGatePass({
-        pass_type: passType,
-        destination,
-        reason,
-        departure_date: new Date(departureDate).toISOString(),
-        expected_return_date: new Date(expectedReturnDate).toISOString(),
-      })
-      .then(() => {
-        setShowModal(false);
-        setDestination('');
-        setReason('');
-        loadPasses();
-      })
-      .catch((err) => setErrorMsg(err.message || 'Failed to submit gate pass request.'))
-      .finally(() => setSubmitting(false));
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'APPROVED':
-        return <Badge variant="success" size="sm">Approved</Badge>;
-      case 'ACTIVE_OUTSIDE':
-        return <Badge variant="warning" size="sm">Outside Campus</Badge>;
-      case 'PENDING_WARDEN':
-        return <Badge variant="warning" size="sm">Pending Warden</Badge>;
-      case 'PENDING_PARENT':
-        return <Badge variant="warning" size="sm">Pending Parent</Badge>;
-      case 'CLOSED_RETURNED':
-        return <Badge variant="neutral" size="sm">Returned</Badge>;
-      case 'REJECTED':
-        return <Badge variant="danger" size="sm">Rejected</Badge>;
-      default:
-        return <Badge variant="neutral" size="sm">{status}</Badge>;
+  const visible = showAll ? passes : passes?.slice(0, COLLAPSED);
+
+  return (
+    <section aria-labelledby="gate-pass-heading" className="panel p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 id="gate-pass-heading" className="text-lg font-semibold">
+          Gate passes
+        </h2>
+        {canRequest && (
+          <Button size="sm" variant="secondary" aria-haspopup="dialog" onClick={() => setIsFormOpen(true)}>
+            <Plus size={16} aria-hidden="true" />
+            Request a pass
+          </Button>
+        )}
+      </div>
+
+      {feedback && (
+        <Notice tone={feedback.tone} onDismiss={() => setFeedback(null)} className="mb-3">
+          {feedback.text}
+        </Notice>
+      )}
+
+      {loadError ? (
+        <ErrorState title="Gate passes are not available" message={loadError} onRetry={load} />
+      ) : !visible ? (
+        <Skeleton label="Loading gate passes" rows={2} rowClassName="h-20" />
+      ) : visible.length === 0 ? (
+        <EmptyState title={canRequest ? 'No gate passes yet' : 'Available after allotment'}>
+          {canRequest
+            ? 'Request one before you leave campus. The warden approves it and you show the code at the gate.'
+            : 'You can request gate passes once you have a bed.'}
+        </EmptyState>
+      ) : (
+        <ul className="divide-y divide-border border-t border-border">
+          {visible.map((pass) => (
+            <li key={pass.id} className="py-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="min-w-0 font-semibold break-words">{pass.destination}</p>
+                <PassStatus pass={pass} />
+              </div>
+              <p className="text-sm text-muted-foreground">{pass.pass_type_display}</p>
+              <p className="text-sm text-muted-foreground">
+                {formatDateTime(pass.departure_date)} to {formatDateTime(pass.expected_return_date)}
+              </p>
+              {pass.status === 'REJECTED' && !isCancelled(pass) && pass.warden_remarks && (
+                <p className="mt-1 text-sm">Reason: {pass.warden_remarks}</p>
+              )}
+              {(pass.qr_token || AWAITING_DECISION.includes(pass.status)) && (
+                <div className="mt-2.5">
+                  {pass.qr_token ? (
+                    <Button size="sm" aria-haspopup="dialog" onClick={() => setShownPass(pass)}>
+                      <QrCode size={16} aria-hidden="true" />
+                      Show gate code
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      isLoading={cancellingId === pass.id}
+                      disabled={cancellingId !== null}
+                      aria-label={`Cancel the request for ${pass.destination}`}
+                      onClick={() => cancel(pass)}
+                    >
+                      Cancel request
+                    </Button>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {passes && passes.length > COLLAPSED && (
+        <Button variant="ghost" size="sm" className="mt-2 w-full" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+          {showAll ? 'Show fewer' : `Show all ${passes.length} passes`}
+        </Button>
+      )}
+
+      <Modal isOpen={Boolean(shownPass)} onClose={() => setShownPass(null)} title="Gate code" maxWidth="380px">
+        {shownPass && (
+          <div className="text-center">
+            <div className="mx-auto w-fit rounded-lg border border-border bg-white p-4">
+              <QRCodeSVG value={shownPass.qr_token ?? ''} size={220} title={`Gate code for ${shownPass.destination}`} />
+            </div>
+            <p className="mt-4 font-semibold">{shownPass.destination}</p>
+            <p className="text-sm text-muted-foreground">
+              {formatDateTime(shownPass.departure_date)} to {formatDateTime(shownPass.expected_return_date)}
+            </p>
+            <p className="mt-3 text-sm">Show this code to security when you leave and when you return.</p>
+          </div>
+        )}
+      </Modal>
+
+      <Modal isOpen={isFormOpen} onClose={() => setIsFormOpen(false)} title="Request a gate pass">
+        <GatePassForm
+          onDone={() => {
+            setIsFormOpen(false);
+            setFeedback({ tone: 'success', text: 'Request sent. The warden will review it.' });
+            void load();
+          }}
+        />
+      </Modal>
+    </section>
+  );
+};
+
+// The API stores a cancelled request as rejected, with this remark.
+const isCancelled = (pass: GatePassItem) => pass.status === 'REJECTED' && pass.warden_remarks.startsWith('Cancelled');
+
+const PassStatus: React.FC<{ pass: GatePassItem }> = ({ pass }) => {
+  if (isCancelled(pass)) return <Badge>Cancelled</Badge>;
+  return <StatusBadge status={pass.status} label={pass.status === 'APPROVED' ? 'Approved' : pass.status_display} />;
+};
+
+const GatePassForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+  const [form, setForm] = useState({
+    pass_type: 'DAY_PASS' as PassType,
+    destination: '',
+    reason: '',
+    departure_date: '',
+    expected_return_date: '',
+  });
+  const [error, setError] = useState('');
+  const [returnError, setReturnError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [earliest] = useState(() => toLocalInput(new Date()));
+
+  const set = (patch: Partial<typeof form>) => {
+    setForm((current) => ({ ...current, ...patch }));
+    setReturnError('');
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (form.expected_return_date <= form.departure_date) {
+      setReturnError('The return must be after you leave.');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await livingApi.createGatePass({
+        ...form,
+        departure_date: new Date(form.departure_date).toISOString(),
+        expected_return_date: new Date(form.expected_return_date).toISOString(),
+      });
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err, 'Your request could not be sent. Try again.'));
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <Card variant="outlined" style={{ height: '100%' }}>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '1rem',
-          paddingBottom: '0.85rem',
-          borderBottom: '1px solid var(--outline-variant)',
-          gap: '0.75rem',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <span className="m3-label-small" style={{ color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            Turnstile Access
-          </span>
-          <h3 className="m3-title-large" style={{ margin: '0.15rem 0 0' }}>
-            Digital Gate Pass Hub
-          </h3>
-        </div>
-
-        <Button size="sm" variant="tonal" onClick={() => setShowModal(true)}>
-          <Plus size={15} />
-          Request Outing
-        </Button>
-      </div>
-
-      {isLoading ? (
-        <div className="m3-body-medium" style={{ padding: '1.25rem', textAlign: 'center' }}>
-          Loading gate pass credentials...
-        </div>
-      ) : passes.length === 0 ? (
-        <div
-          style={{
-            padding: '1.75rem 1.25rem',
-            textAlign: 'center',
-            backgroundColor: 'var(--surface-container-low)',
-            border: '1px dashed var(--outline-variant)',
-            borderRadius: 'var(--md-sys-shape-corner-large)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '0.75rem',
-          }}
-        >
-          <ShieldCheck size={24} color="var(--primary)" />
-          <p className="m3-body-medium" style={{ margin: 0 }}>
-            No active or past gate passes on record.
-          </p>
-          <Button size="sm" variant="primary" onClick={() => setShowModal(true)}>
-            Apply for Outing Pass
-          </Button>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {passes.slice(0, 3).map((p) => (
-            <div
-              key={p.id}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '0.75rem',
-                padding: '0.85rem 1rem',
-                backgroundColor: 'var(--surface-container-low)',
-                border: '1px solid var(--outline-variant)',
-                borderRadius: 'var(--md-sys-shape-corner-medium)',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
-                  <span className="m3-title-small" style={{ color: 'var(--on-surface)' }}>
-                    {p.destination}
-                  </span>
-                  <span className="m3-body-small">({p.pass_type_display})</span>
-                  {getStatusBadge(p.status)}
-                </div>
-                <div className="m3-body-small tabular-nums">
-                  Expected: {new Date(p.departure_date).toLocaleDateString()}  · {' '}
-                  {new Date(p.expected_return_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </div>
-              </div>
-
-              {p.qr_token && (
-                <Button size="sm" variant="outline" onClick={() => setSelectedPassForQr(p)}>
-                  <QrCode size={14} />
-                  QR Pass
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
+    <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
+      {error && (
+        <Notice tone="error" className="sm:col-span-2">
+          {error}
+        </Notice>
       )}
-
-      {/* Turnstile QR Code Dialog */}
-      <Modal
-        isOpen={Boolean(selectedPassForQr)}
-        onClose={() => setSelectedPassForQr(null)}
-        title="Security Turnstile Token"
-        maxWidth="390px"
-      >
-        {selectedPassForQr && (
-          <div style={{ textAlign: 'center' }}>
-            <div
-              style={{
-                width: '188px',
-                height: '188px',
-                margin: '0 auto 1.25rem',
-                backgroundColor: 'var(--md-sys-color-on-surface)',
-                padding: '12px',
-                borderRadius: 'var(--md-sys-shape-corner-large)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  backgroundColor: '#FFFFFF',
-                  color: '#111827',
-                  borderRadius: 'var(--md-sys-shape-corner-small)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '0.6875rem',
-                  padding: '10px',
-                  wordBreak: 'break-all',
-                }}
-              >
-                QR: {selectedPassForQr.qr_token.slice(0, 32)}...
-              </div>
-            </div>
-
-            <h4 className="m3-title-large" style={{ margin: '0 0 0.25rem' }}>
-              {selectedPassForQr.destination}
-            </h4>
-            <p className="m3-body-small" style={{ margin: '0 0 1.25rem' }}>
-              Present this encrypted token at campus turnstiles (Gate 1, 2, or 4).
-            </p>
-            <Button variant="tonal" size="md" onClick={() => setSelectedPassForQr(null)}>
-              Done
-            </Button>
-          </div>
+      <Field label="Type of pass" className="sm:col-span-2">
+        {(control) => (
+          <select {...control} value={form.pass_type} onChange={(e) => set({ pass_type: e.target.value as PassType })}>
+            <option value="DAY_PASS">Day pass, back the same day</option>
+            <option value="OUTSTATION_PASS">Outstation or home leave</option>
+            <option value="EMERGENCY_LEAVE">Emergency leave</option>
+          </select>
         )}
-      </Modal>
-
-      {/* Outing Request Modal */}
-      <Modal
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        title="Apply for Campus Outing Pass"
-        maxWidth="490px"
-      >
-        {errorMsg && (
-          <div
-            className="m3-body-small"
-            style={{
-              padding: '0.75rem 0.9rem',
-              backgroundColor: 'var(--error-container)',
-              color: 'var(--on-error-container)',
-              borderRadius: 'var(--md-sys-shape-corner-medium)',
-              marginBottom: '1rem',
-            }}
-          >
-            {errorMsg}
-          </div>
+      </Field>
+      <Field label="Destination" className="sm:col-span-2">
+        {(control) => (
+          <input
+            {...control}
+            required
+            maxLength={200}
+            placeholder="Model Town, Jalandhar"
+            value={form.destination}
+            onChange={(e) => set({ destination: e.target.value })}
+          />
         )}
-
-        <form onSubmit={handleCreatePass} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-          <div>
-            <label className="m3-label-medium" style={{ display: 'block', marginBottom: '0.35rem', color: 'var(--on-surface)' }}>
-              Pass Type
-            </label>
-            <select
-              value={passType}
-              onChange={(e) => setPassType(e.target.value as PassType)}
-              style={{ width: '100%', padding: '0.6rem 0.75rem', fontSize: '0.875rem' }}
-            >
-              <option value="DAY_PASS">Day Pass (Return before 09:30 PM)</option>
-              <option value="NIGHT_OUT">Night Out (Return next morning)</option>
-              <option value="LEAVE">Official Leave / Home Visit</option>
-              <option value="EMERGENCY">Emergency Exit</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="m3-label-medium" style={{ display: 'block', marginBottom: '0.35rem', color: 'var(--on-surface)' }}>
-              Destination (e.g., Jalandhar City / Phagwara / Hometown)
-            </label>
-            <input
-              type="text"
-              required
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-              placeholder="e.g. Model Town, Jalandhar"
-              style={{ width: '100%', padding: '0.6rem 0.75rem', fontSize: '0.875rem' }}
-            />
-          </div>
-
-          <div>
-            <label className="m3-label-medium" style={{ display: 'block', marginBottom: '0.35rem', color: 'var(--on-surface)' }}>
-              Reason for Outing
-            </label>
-            <input
-              type="text"
-              required
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Doctor appointment, Academic books purchase"
-              style={{ width: '100%', padding: '0.6rem 0.75rem', fontSize: '0.875rem' }}
-            />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
-            <div>
-              <label className="m3-label-medium" style={{ display: 'block', marginBottom: '0.35rem', color: 'var(--on-surface)' }}>
-                Departure Date &amp; Time
-              </label>
-              <input
-                type="datetime-local"
-                required
-                value={departureDate}
-                onChange={(e) => setDepartureDate(e.target.value)}
-                style={{ width: '100%', padding: '0.55rem 0.65rem', fontSize: '0.8125rem' }}
-              />
-            </div>
-            <div>
-              <label className="m3-label-medium" style={{ display: 'block', marginBottom: '0.35rem', color: 'var(--on-surface)' }}>
-                Expected Return
-              </label>
-              <input
-                type="datetime-local"
-                required
-                value={expectedReturnDate}
-                onChange={(e) => setExpectedReturnDate(e.target.value)}
-                style={{ width: '100%', padding: '0.55rem 0.65rem', fontSize: '0.8125rem' }}
-              />
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
-            <Button type="button" variant="text" onClick={() => setShowModal(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" isLoading={submitting}>
-              {submitting ? 'Submitting...' : 'Submit Request'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-    </Card>
+      </Field>
+      <Field label="Reason" className="sm:col-span-2">
+        {(control) => (
+          <input
+            {...control}
+            required
+            placeholder="Doctor's appointment"
+            value={form.reason}
+            onChange={(e) => set({ reason: e.target.value })}
+          />
+        )}
+      </Field>
+      <Field label="Leaving">
+        {(control) => (
+          <input
+            {...control}
+            required
+            type="datetime-local"
+            min={earliest}
+            value={form.departure_date}
+            onChange={(e) => set({ departure_date: e.target.value })}
+          />
+        )}
+      </Field>
+      <Field label="Returning" error={returnError}>
+        {(control) => (
+          <input
+            {...control}
+            required
+            type="datetime-local"
+            min={earliest}
+            value={form.expected_return_date}
+            onChange={(e) => set({ expected_return_date: e.target.value })}
+          />
+        )}
+      </Field>
+      <Button type="submit" isLoading={isSubmitting} className="sm:col-span-2">
+        Send request
+      </Button>
+    </form>
   );
 };

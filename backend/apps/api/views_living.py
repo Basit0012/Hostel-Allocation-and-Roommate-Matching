@@ -1,22 +1,18 @@
 """
 Living Experience API Views: Outing Gate Passes, RMS Maintenance Tickets, and Residential Economics.
 """
-import json
+import datetime
 import uuid
-from decimal import Decimal
-from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.http import JsonResponse
-from django.views.decorators.http import require_http_methods, require_POST, require_GET
+from django.views.decorators.http import require_http_methods, require_POST
 from django.shortcuts import get_object_or_404
 
 from apps.accounts.models import Role
 from apps.applications.models import GatePass, PassType, GatePassStatusChoices
-from apps.applications.services.gatepass import (
-    GatePassStatus,
-    transition_gate_pass,
-)
 from apps.hostels.models import (
     Room,
     RMSTicket,
@@ -25,19 +21,16 @@ from apps.hostels.models import (
     RMSTicketStatusChoices,
 )
 from apps.hostels.services.rms import (
-    RMSTradeCategory,
     RMSTicketPriority,
-    RMSTicketStatus,
     calculate_sla_deadline,
-    check_ticket_escalation,
 )
+from apps.hostels.services.scoping import get_warden_assigned_hostel_ids
 from apps.hostels.services.fee_structure import (
-    LPU_FEE_CATALOG,
     get_fee_tier,
-    calculate_room_fee,
     calculate_electricity_overage,
 )
 from apps.allocations.models import Allocation
+from .utils import parse_json_object, text_field
 
 
 def _get_student_or_error(request):
@@ -49,9 +42,65 @@ def _get_student_or_error(request):
     return request.user.student_profile, None
 
 
+def _is_staff_user(user):
+    """Wardens and administrators."""
+    return user.is_authenticated and (user.is_superuser or user.role in (Role.WARDEN, Role.ADMIN))
+
+
+def _sees_every_hostel(user):
+    return user.is_superuser or user.role == Role.ADMIN
+
+
+def _gate_passes_visible_to(user):
+    """Gate passes a staff member may handle: residents of their assigned hostels only."""
+    passes = GatePass.objects.select_related('student', 'student__registry')
+    if _sees_every_hostel(user):
+        return passes
+    return passes.filter(
+        student__in=Allocation.objects.filter(
+            is_active=True,
+            bed__room__floor__block__hostel_id__in=get_warden_assigned_hostel_ids(user),
+        ).values('student_id')
+    )
+
+
+def _rms_tickets_visible_to(user):
+    """Maintenance tickets a staff member may handle: rooms in their assigned hostels only."""
+    tickets = RMSTicket.objects.select_related('room', 'room__floor__block__hostel', 'student')
+    if _sees_every_hostel(user):
+        return tickets
+    return tickets.filter(room__floor__block__hostel_id__in=get_warden_assigned_hostel_ids(user))
+
+
+def _parse_aware_datetime(value):
+    """Parse an ISO 8601 string; a value without an offset is read as campus time."""
+    try:
+        parsed = parse_datetime(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    if parsed and timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed)
+    return parsed
+
+
 # =============================================================================
 # 1. OUTING & GATE PASS ENDPOINTS
 # =============================================================================
+
+# The turnstile code is only issued while the pass can actually be used.
+USABLE_PASS_STATUSES = (
+    GatePassStatusChoices.APPROVED,
+    GatePassStatusChoices.ACTIVE_OUTSIDE,
+    GatePassStatusChoices.OVERDUE,
+)
+
+# Names sent by earlier versions of the web app.
+PASS_TYPE_ALIASES = {
+    'NIGHT_OUT': PassType.OUTSTATION_PASS,
+    'LEAVE': PassType.OUTSTATION_PASS,
+    'EMERGENCY': PassType.EMERGENCY_LEAVE,
+}
+
 
 @require_http_methods(["GET", "POST"])
 def gate_pass_api_view(request):
@@ -70,7 +119,7 @@ def gate_pass_api_view(request):
         if student:
             passes = GatePass.objects.filter(student=student).order_by('-created_at')
         else:
-            passes = GatePass.objects.all().select_related('student', 'student__user').order_by('-created_at')[:60]
+            passes = _gate_passes_visible_to(request.user).order_by('-created_at')[:60]
 
         data = []
         for p in passes:
@@ -88,7 +137,7 @@ def gate_pass_api_view(request):
                 'actual_return_time': p.actual_return_time.isoformat() if p.actual_return_time else None,
                 'status': p.status,
                 'status_display': p.get_status_display(),
-                'qr_token': p.qr_token,
+                'qr_token': str(p.qr_token) if p.status in USABLE_PASS_STATUSES else None,
                 'parent_consent_at': p.parent_consent_at.isoformat() if p.parent_consent_at else None,
                 'warden_approved_at': p.warden_approved_at.isoformat() if p.warden_approved_at else None,
                 'warden_remarks': p.warden_remarks,
@@ -97,32 +146,39 @@ def gate_pass_api_view(request):
         return JsonResponse({'gate_passes': data})
 
     # POST: Apply for Gate Pass
-    try:
-        body = json.loads(request.body.decode('utf-8'))
-    except Exception:
-        return JsonResponse({'error': 'Invalid JSON body.'}, status=400)
+    if not student:
+        return error_resp
+    if not Allocation.objects.filter(student=student, is_active=True).exists():
+        return JsonResponse({'error': 'Gate passes are available once you have been allotted a bed.'}, status=400)
 
-    pass_type = body.get('pass_type', PassType.DAY_PASS)
-    destination = (body.get('destination') or '').strip()
-    reason = (body.get('reason') or '').strip()
+    body = parse_json_object(request)
+    destination = text_field(body, 'destination')
+    reason = text_field(body, 'reason')
     departure_str = body.get('departure_date')
     return_str = body.get('expected_return_date')
 
     if not destination or not reason or not departure_str or not return_str:
         return JsonResponse({'error': 'Destination, reason, departure, and expected return are required.'}, status=400)
+    if len(destination) > 200:
+        return JsonResponse({'error': 'Destination must be 200 characters or fewer.'}, status=400)
 
-    departure_dt = parse_datetime(departure_str)
-    return_dt = parse_datetime(return_str)
+    pass_type = text_field(body, 'pass_type') or PassType.DAY_PASS
+    pass_type = PASS_TYPE_ALIASES.get(pass_type, pass_type)
+    if pass_type not in PassType.values:
+        return JsonResponse({'error': 'Choose a valid pass type.'}, status=400)
+
+    departure_dt = _parse_aware_datetime(departure_str)
+    return_dt = _parse_aware_datetime(return_str)
 
     if not departure_dt or not return_dt:
-        return JsonResponse({'error': 'Invalid datetime format (ISO 8601 required).'}, status=400)
+        return JsonResponse({'error': 'Enter valid departure and return dates.'}, status=400)
+
+    # A few minutes of tolerance for the time spent filling in the form.
+    if departure_dt < timezone.now() - datetime.timedelta(minutes=15):
+        return JsonResponse({'error': 'Departure time cannot be in the past.'}, status=400)
 
     if return_dt <= departure_dt:
         return JsonResponse({'error': 'Expected return must be after departure time.'}, status=400)
-
-    # Valid pass types
-    if pass_type not in PassType.values:
-        pass_type = PassType.DAY_PASS
 
     gate_pass = GatePass.objects.create(
         student=student,
@@ -143,16 +199,44 @@ def gate_pass_api_view(request):
             'destination': gate_pass.destination,
             'status': gate_pass.status,
             'status_display': gate_pass.get_status_display(),
-            'qr_token': gate_pass.qr_token,
+            'qr_token': None,
             'created_at': gate_pass.created_at.isoformat(),
         }
     }, status=201)
 
 
+# action -> (statuses it may start from, resulting status, confirmation message)
+_AWAITING_DECISION = (
+    GatePassStatusChoices.SUBMITTED,
+    GatePassStatusChoices.PENDING_PARENT,
+    GatePassStatusChoices.PENDING_WARDEN,
+)
+GATE_PASS_ACTIONS = {
+    'parent_consent': (
+        (GatePassStatusChoices.SUBMITTED, GatePassStatusChoices.PENDING_PARENT),
+        GatePassStatusChoices.PENDING_WARDEN, 'Parent consent verified.',
+    ),
+    # A warden may decide straight from SUBMITTED: the web app has no separate consent step.
+    'warden_approve': (_AWAITING_DECISION, GatePassStatusChoices.APPROVED, 'Gate Pass approved.'),
+    'warden_reject': (_AWAITING_DECISION, GatePassStatusChoices.REJECTED, 'Gate Pass rejected.'),
+    'security_exit': (
+        (GatePassStatusChoices.APPROVED,), GatePassStatusChoices.ACTIVE_OUTSIDE, 'Turnstile exit verified.',
+    ),
+    'security_return': (
+        (GatePassStatusChoices.ACTIVE_OUTSIDE, GatePassStatusChoices.OVERDUE),
+        GatePassStatusChoices.CLOSED_RETURNED, 'Turnstile entry return verified.',
+    ),
+    'cancel': (_AWAITING_DECISION, GatePassStatusChoices.REJECTED, 'Gate pass cancelled.'),
+}
+
+
 @require_POST
 def gate_pass_action_view(request, pk):
     """
-    Transition Gate Pass state:
+    Transition Gate Pass state.
+
+    Students may only cancel their own pass. Every other action needs a warden of the
+    resident's hostel or an administrator:
     - parent_consent -> PENDING_WARDEN
     - warden_approve -> APPROVED
     - warden_reject -> REJECTED
@@ -162,62 +246,60 @@ def gate_pass_action_view(request, pk):
     """
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'Authentication required.'}, status=401)
-    student, error_resp = _get_student_or_error(request)
-    if error_resp and getattr(request.user, 'role', None) not in (Role.WARDEN, Role.ADMIN):
-        return error_resp
 
-    gate_pass = get_object_or_404(GatePass, pk=pk)
+    body = parse_json_object(request)
+    action = text_field(body, 'action').lower()
 
-    try:
-        body = json.loads(request.body.decode('utf-8')) if request.body else {}
-    except Exception:
-        body = {}
+    is_staff = _is_staff_user(request.user)
+    if is_staff:
+        visible = _gate_passes_visible_to(request.user)
+    else:
+        student, error_resp = _get_student_or_error(request)
+        if error_resp:
+            return error_resp
+        if action != 'cancel':
+            return JsonResponse({'error': 'Only hostel staff can do this.'}, status=403)
+        visible = GatePass.objects.filter(student=student)
 
-    action = body.get('action', '').lower()
+    if action not in GATE_PASS_ACTIONS:
+        return JsonResponse({'error': f'Unrecognized action: {action}'}, status=400)
+
+    allowed_from, target, message = GATE_PASS_ACTIONS[action]
     now = timezone.now()
 
-    if action == 'parent_consent':
-        gate_pass.status = GatePassStatusChoices.PENDING_WARDEN
-        gate_pass.parent_consent_at = now
+    with transaction.atomic():
+        # Lock the row by id alone: the visibility query joins nullable tables.
+        pass_id = get_object_or_404(visible, pk=pk).pk
+        gate_pass = GatePass.objects.select_for_update().get(pk=pass_id)
+
+        if gate_pass.status not in allowed_from:
+            return JsonResponse(
+                {'error': f'This pass is already marked "{gate_pass.get_status_display()}", so that action is not available.'},
+                status=400,
+            )
+
+        gate_pass.status = target
+        if action == 'parent_consent':
+            gate_pass.parent_consent_at = now
+        elif action == 'warden_approve':
+            gate_pass.warden = request.user
+            gate_pass.warden_approved_at = now
+            gate_pass.warden_remarks = text_field(body, 'remarks') or 'Approved by warden.'
+        elif action == 'warden_reject':
+            gate_pass.warden = request.user
+            gate_pass.warden_remarks = text_field(body, 'remarks') or 'Rejected by warden.'
+        elif action == 'security_exit':
+            gate_pass.actual_exit_time = now
+        elif action == 'security_return':
+            gate_pass.actual_return_time = now
+        elif action == 'cancel':
+            gate_pass.warden_remarks = 'Cancelled by hostel staff.' if is_staff else 'Cancelled by student.'
         gate_pass.save()
-        return JsonResponse({'message': 'Parent consent verified.', 'status': gate_pass.status})
 
-    elif action == 'warden_approve':
-        gate_pass.status = GatePassStatusChoices.APPROVED
-        gate_pass.warden = request.user
-        gate_pass.warden_approved_at = now
-        gate_pass.warden_remarks = body.get('remarks', 'Approved by warden.')
-        gate_pass.save()
-        return JsonResponse({'message': 'Gate Pass approved.', 'status': gate_pass.status, 'qr_token': gate_pass.qr_token})
-
-    elif action == 'warden_reject':
-        gate_pass.status = GatePassStatusChoices.REJECTED
-        gate_pass.warden = request.user
-        gate_pass.warden_remarks = body.get('remarks', 'Rejected by warden.')
-        gate_pass.save()
-        return JsonResponse({'message': 'Gate Pass rejected.', 'status': gate_pass.status})
-
-    elif action == 'security_exit':
-        gate_pass.status = GatePassStatusChoices.ACTIVE_OUTSIDE
-        gate_pass.actual_exit_time = now
-        gate_pass.save()
-        return JsonResponse({'message': 'Turnstile exit verified.', 'status': gate_pass.status})
-
-    elif action == 'security_return':
-        gate_pass.status = GatePassStatusChoices.CLOSED_RETURNED
-        gate_pass.actual_return_time = now
-        gate_pass.save()
-        return JsonResponse({'message': 'Turnstile entry return verified.', 'status': gate_pass.status})
-
-    elif action == 'cancel':
-        if gate_pass.status in (GatePassStatusChoices.SUBMITTED, GatePassStatusChoices.PENDING_PARENT, GatePassStatusChoices.PENDING_WARDEN):
-            gate_pass.status = GatePassStatusChoices.REJECTED
-            gate_pass.warden_remarks = 'Cancelled by student.'
-            gate_pass.save()
-            return JsonResponse({'message': 'Gate pass cancelled.', 'status': gate_pass.status})
-        return JsonResponse({'error': 'Cannot cancel an active or approved gate pass.'}, status=400)
-
-    return JsonResponse({'error': f'Unrecognized action: {action}'}, status=400)
+    payload = {'message': message, 'status': gate_pass.status}
+    if action == 'warden_approve':
+        payload['qr_token'] = str(gate_pass.qr_token)
+    return JsonResponse(payload)
 
 
 # =============================================================================
@@ -240,7 +322,7 @@ def rms_tickets_api_view(request):
         if student:
             tickets = RMSTicket.objects.filter(student=student).select_related('room', 'room__floor__block__hostel').order_by('-created_at')
         else:
-            tickets = RMSTicket.objects.all().select_related('room', 'room__floor__block__hostel', 'student').order_by('-created_at')[:50]
+            tickets = _rms_tickets_visible_to(request.user).order_by('-created_at')[:50]
 
         now = timezone.now()
         data = []
@@ -272,53 +354,47 @@ def rms_tickets_api_view(request):
         return JsonResponse({'tickets': data})
 
     # POST: Report Room Issue
-    try:
-        body = json.loads(request.body.decode('utf-8'))
-    except Exception:
-        return JsonResponse({'error': 'Invalid JSON body.'}, status=400)
+    if not student:
+        return error_resp
 
-    category = body.get('category', RMSTradeCategoryChoices.ELECTRICAL)
-    priority = body.get('priority', RMSTicketPriorityChoices.MEDIUM)
-    title = (body.get('title') or '').strip()
-    description = (body.get('description') or '').strip()
-    room_id = body.get('room_id')
+    body = parse_json_object(request)
+    category = text_field(body, 'category') or RMSTradeCategoryChoices.ELECTRICAL
+    priority = text_field(body, 'priority') or RMSTicketPriorityChoices.MEDIUM
+    title = text_field(body, 'title')
+    description = text_field(body, 'description')
 
     if not title or not description:
         return JsonResponse({'error': 'Title and description are required.'}, status=400)
+    if len(title) > 200:
+        return JsonResponse({'error': 'Title must be 200 characters or fewer.'}, status=400)
+    if category not in RMSTradeCategoryChoices.values:
+        return JsonResponse({'error': 'Choose a valid maintenance category.'}, status=400)
+    if priority not in RMSTicketPriorityChoices.values:
+        return JsonResponse({'error': 'Choose a valid priority.'}, status=400)
 
-    # Determine room: explicitly passed, or active allocation's room, or first available room
-    room = None
-    if room_id:
-        room = Room.objects.filter(pk=room_id).first()
-    if not room and student:
-        alloc = Allocation.objects.filter(student=student, is_active=True).select_related('bed__room').first()
-        if alloc and alloc.bed:
-            room = alloc.bed.room
-    if not room:
-        room = Room.objects.first()
+    # A ticket always belongs to the reporting student's own room.
+    alloc = Allocation.objects.filter(student=student, is_active=True).select_related('bed__room').first()
+    if not alloc:
+        return JsonResponse({'error': 'You can report a room issue once you have been allotted a bed.'}, status=400)
+    room = alloc.bed.room
 
-    if not room:
-        return JsonResponse({'error': 'No active room found to attach maintenance ticket.'}, status=400)
+    sla_deadline = calculate_sla_deadline(RMSTicketPriority(priority))
 
-    # Calculate SLA deadline
-    sla_priority = getattr(RMSTicketPriority, priority, RMSTicketPriority.MEDIUM)
-    sla_deadline = calculate_sla_deadline(sla_priority)
-
-    # Generate sequential unique ticket number
-    ticket_count = RMSTicket.objects.count() + 1
-    ticket_number = f"RMS-{timezone.now().year}-{ticket_count:05d}"
-
-    ticket = RMSTicket.objects.create(
-        ticket_number=ticket_number,
-        student=student,
-        room=room,
-        category=category,
-        priority=priority,
-        status=RMSTicketStatusChoices.OPEN,
-        title=title,
-        description=description,
-        sla_deadline=sla_deadline,
-    )
+    with transaction.atomic():
+        ticket = RMSTicket.objects.create(
+            ticket_number=f'TMP-{uuid.uuid4().hex[:24]}',
+            student=student,
+            room=room,
+            category=category,
+            priority=priority,
+            status=RMSTicketStatusChoices.OPEN,
+            title=title,
+            description=description,
+            sla_deadline=sla_deadline,
+        )
+        # Numbered from the row id, which stays unique after deletions and under load.
+        ticket.ticket_number = f'RMS-{timezone.now().year}-{ticket.pk:05d}'
+        ticket.save(update_fields=['ticket_number'])
 
     return JsonResponse({
         'message': 'Maintenance ticket logged successfully.',
@@ -337,16 +413,17 @@ def rms_tickets_api_view(request):
 
 @require_POST
 def rms_ticket_update_view(request, pk):
-    """Update maintenance ticket status (in progress, resolve, close)."""
-    ticket = get_object_or_404(RMSTicket, pk=pk)
+    """Update maintenance ticket status. Wardens of the room's hostel and administrators only."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Authentication required.'}, status=401)
+    if not _is_staff_user(request.user):
+        return JsonResponse({'error': 'Only hostel staff can update maintenance tickets.'}, status=403)
 
-    try:
-        body = json.loads(request.body.decode('utf-8')) if request.body else {}
-    except Exception:
-        body = {}
+    ticket = get_object_or_404(_rms_tickets_visible_to(request.user), pk=pk)
+    body = parse_json_object(request)
 
     new_status = body.get('status')
-    notes = body.get('notes', '')
+    notes = text_field(body, 'notes')
 
     if new_status in RMSTicketStatusChoices.values:
         ticket.status = new_status
@@ -424,27 +501,26 @@ def economics_calculator_api_view(request):
     Computes exact 10-month session fee, EDB savings of ₹10,000,
     mess meal plan additions, and electricity allowance vs potential overage.
     """
-    if request.method == 'POST':
-        try:
-            params = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            params = {}
-    else:
-        params = request.GET
+    params = parse_json_object(request) if request.method == 'POST' else request.GET
 
-    category = (params.get('category') or 'STANDARD').upper()
-    seater_count = int(params.get('seater_count') or 2)
-    cooling_type = (params.get('cooling_type') or 'AIR_CONDITIONED').upper()
+    category = str(params.get('category') or 'STANDARD').upper()
+    cooling_type = str(params.get('cooling_type') or 'AIR_CONDITIONED').upper()
     is_edb = str(params.get('is_edb_eligible', 'true')).lower() in ('true', '1', 'yes')
     cuisine_id = params.get('mess_cuisine', 'NORTH_INDIAN')
     meal_plan_id = params.get('meal_plan', 'FOUR_MEAL')
-    estimated_kwh = Decimal(str(params.get('estimated_kwh', '0.00')))
+    if not isinstance(meal_plan_id, str) or meal_plan_id not in MEAL_PLAN_MULTIPLIERS:
+        meal_plan_id = 'FOUR_MEAL'
+    try:
+        seater_count = int(params.get('seater_count') or 2)
+        estimated_kwh = Decimal(str(params.get('estimated_kwh') or '0'))
+    except (TypeError, ValueError, InvalidOperation):
+        return JsonResponse({'error': 'Room capacity and electricity units must be numbers.'}, status=400)
+    if not estimated_kwh.is_finite() or estimated_kwh > 100000:
+        return JsonResponse({'error': 'Enter a realistic number of electricity units.'}, status=400)
 
     tier = get_fee_tier(category, seater_count, cooling_type)
     if not tier:
-        # Fallback to standard 2-seater AC
-        tier = get_fee_tier('STANDARD', 2, 'AIR_CONDITIONED')
-        category, seater_count, cooling_type = 'STANDARD', 2, 'AIR_CONDITIONED'
+        return JsonResponse({'error': 'No published fee exists for that room type.'}, status=400)
 
     std_fee = tier.standard_fee
     edb_fee = tier.edb_fee

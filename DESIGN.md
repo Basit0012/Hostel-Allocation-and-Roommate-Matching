@@ -7,6 +7,8 @@ colors:
   accent-ink: '#3F6212'
   muted: '#52525B'
   border: '#E4E4E7'
+  campus: '#1A2E05'
+  campus-accent: '#A3E635'
   dark-background: '#09090B'
   dark-surface: '#111113'
   dark-primary: '#FAFAFA'
@@ -29,15 +31,19 @@ components:
   - CommandSearch
   - ContinuousTabs
   - CardSplitAccordion
-  - StepIndicatorStageRail
-  - InlineTableControl
+  - StudentStageRail
+  - CampusScene
+  - Dialog
+  - Field
+  - Feedback
+  - Page
 ---
 
 # Design System: LPU Campus Residence Portal (Watermelon UI)
 
 ## Overview
 
-The LPU Campus Residence Portal adopts **Watermelon UI** (`ui.watermelon.sh`) architecture: a high-craft neutral workspace built on crisp white (`#FFFFFF`) and zinc-neutral surfaces (`#FAFAFA`) with seamless Dark mode (`#09090B` / `#111113`), hairline borders (`1px solid`), a collapsible workspace sidebar, `Command-K` quick search, and purposeful spring physics via `motion/react` (`MotionConfig reducedMotion="user"`).
+The LPU Campus Residence Portal adopts **Watermelon UI** (`ui.watermelon.sh`) architecture: a high-craft neutral workspace built on crisp white (`#FFFFFF`) and zinc-neutral surfaces (`#FAFAFA`) with seamless Dark mode (`#09090B` / `#111113`), hairline borders (`1px solid`), a collapsible workspace sidebar, `Command-K` quick search, and short, purposeful motion. A deep campus green gives the university its own masthead, home scene, sign-in panel and footer.
 
 All domain rules from `PRODUCT.md` remain strictly enforced:
 - **Student Flow (No v1 Locking):** The student workflow uses the existing application engine with up to 3 prioritized choices (`Eligible -> Choices (max 3) -> Under Review -> Allocated -> Roommate -> Fee -> Confirmed`), NOT first-come bed locking. Do not render sticky lock bars or hold countdown timers in v1.
@@ -62,9 +68,11 @@ Tokens support Light (`:root`) and Dark (`.dark` / `[data-theme="dark"]`) modes,
 | `--accent-brand` | `#84CC16` | `#A3E635` | Watermelon signature lime ring, active badge fill (`#09090B` ink -> `10.07:1`) |
 | `--accent-text` | `#3F6212` | `#A3E635` | Inline lime text on canvas/soft pill (`7.08:1` light / `13.19:1` dark) |
 | `--border` | `#E4E4E7` | `#27272A` | 1px structural hairlines |
-| `--destructive` | `#B91C1C` | `#FCA5A5` | Error/rejected states (`5.30:1` light / `8.51:1` dark on soft badge) |
+| `--campus` | `#1A2E05` | `#1A2E05` | Masthead, home scene, residence panel, sign-in panel, footer. Same in both themes |
+| `--campus-accent` | `#A3E635` | `#A3E635` | Lit windows and the one main action on campus green |
+| `--danger-ink` | `#B91C1C` | `#FCA5A5` | Error/rejected states (`5.30:1` light / `8.51:1` dark on soft badge) |
 
-Status badges must always pair color with icon + clear uppercase label (color is never the sole indicator).
+Status badges must always pair color with icon + clear sentence-case label (color is never the sole indicator).
 
 ## Typography
 
@@ -72,12 +80,12 @@ Fonts are self-hosted via `@fontsource` (subsetted Latin `.woff2`, `font-display
 - **Sans / UI:** `Schibsted Grotesk` (400, 500, 600, 700)
 - **Monospace / IDs / Rooms / Metrics:** `JetBrains Mono` (400, 500, 600)
 
-Scale uses tight tracking (`-0.025em`) on page headings, `tabular-nums` on room codes, vacancy figures, scores, and fee references, and `>= 12px` body/label sizing across desktop and `360px` mobile.
+Scale uses tight tracking (`-0.025em`) on page headings, proportional figures for rupee amounts and counts (tabular figures pull the Indian digit grouping apart), and `>= 12px` body/label sizing across desktop and `360px` mobile.
 
 ## Layout
 
-- **App Shell:** Collapsible left workspace sidebar (`240px` expanded / `64px` collapsed on desktop; slide-over drawer + compact mobile bottom bar at `360px`–`767px`), sticky `56px` workspace header with page breadcrumb, centered **Command-K Search** trigger (`⌘K` / `F` / button), and Light/Dark theme switch.
-- **Responsive Breakpoints:** Mobile-first `360px` single-column stack (`px-4`), expanding into structured bento/split rails on `md` (`768px`) and `xl` (`1280px`) viewports without horizontal overflow.
+- **App Shell:** Sticky `64px` campus-green masthead with the university name, search (`Ctrl K` or `/`) and theme switch. Light sidebar below it (`232px` expanded, `68px` collapsed) from `840px`; below that, a drawer and a four-item bottom bar. Sidebar items depend on the role.
+- **Responsive Breakpoints:** Mobile-first `360px` single-column stack (`px-4`), expanding into structured split layouts on `md` (`768px`) and `xl` (`1280px`) viewports without horizontal overflow.
 
 ## Elevation & Depth
 
@@ -94,12 +102,21 @@ Minimalist hairline architecture inspired by Watermelon UI:
 
 ## Components
 
-1. **`CollapsibleSidebarShell` + Workspace Header:** Persistent navigation grouped under `Workspace` (`Student Home`, `Dashboard`) and `Residence` (`Hostel Explorer`, `Room Catalog`, `Roommate Match`, `Priority Application`).
-2. **`CommandSearch`:** Watermelon animated `layoutId` search bar & floating command palette filtering routes, hostel blocks, and theme/simulator shortcuts (`Esc` to close, arrow keys + `Enter` to run).
-3. **`StepIndicatorStageRail`:** Interactive 7-stage progress rail (`Eligible` to `Confirmed`) backed strictly by real backend `Application` and `RoommateGroup` state, with `"Not tracked yet"` for `Fee` and `Confirmed`.
-4. **`ContinuousTabs`:** Spring-driven (`stiffness: 380, damping: 30, mass: 0.9`) segmented tab selector with animated `layoutId` pill for reference fee tiers (`Sample Room Tiers`, `Dining Plans`, `Fee Notes`).
-5. **`CardSplitAccordion`:** Tactile spring accordion (`useMeasure` + rounded corner separation on open) displaying campus policy rules (`hostelRules.ts`, explicitly marked `unverified, confirm with warden/DSA`) and allocation notes.
-6. **`InlineTableControl`:** Responsive table control with inline spring editing/action rows for warden command desk & room lists.
+1. **`AppShell`** (`layout/Navbar.tsx`): masthead, sidebar, drawer, bottom bar, skip link.
+2. **`CampusScene`**: the home signature. The hostels at dusk; each building links to its hostel and has 30 windows, lit for the real share of vacant beds. The gateway in the middle is illustration only.
+3. **`StudentStageRail`**: one ordered list of the seven stages, `Eligible` to `Confirmed`, from real application and group state. `Fee` and `Confirmed` read "Not tracked yet".
+4. **`ContinuousTabs`**: tabs with arrow keys and a sliding marker. **`CardSplitAccordion`**: rules and notes. **`CommandSearch`**: search dialog.
+5. **`Dialog` / `Modal`**: every overlay, on the native `<dialog>` (focus stays inside, Escape and the backdrop close it).
+6. **`Field`, `PasswordField`, `ChoiceGroup`**: visible label, hint and error tied to the control; choices are real radio buttons.
+7. **`Notice`, `EmptyState`, `ErrorState`, `Skeleton`**: every page has a loading, an empty and a failed state, and a failure always offers a retry.
+8. **`Button` / `ButtonLink`**: `primary`, `secondary`, `ghost`, `danger`, and `accent` (campus green only). Never put a button inside a link.
+
+## Motion
+
+- **GSAP** runs the home scene (buildings rise, windows light up), the scroll reveals on the home page, and one short entrance per page (`Page`, `[data-enter]`, 280ms). Nothing else needs a timeline.
+- **Lenis** smooths wheel scrolling. It pauses while a dialog is open.
+- `motion/react` moves the tab marker and opens the accordion.
+- With reduced motion on, all of it is off and content is simply there.
 
 ## Do's and Don'ts
 

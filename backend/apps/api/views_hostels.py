@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET
 
 from apps.hostels.models import Hostel, Room, Bed, BedStatus, RoomStatus, GenderPolicy
+from .utils import number
 
 
 @require_GET
@@ -125,9 +126,9 @@ def hostel_detail_view(request, pk):
                     'is_air_conditioned': room.is_air_conditioned,
                     'cooling_type': room.cooling_type,
                     'status': room.status,
-                    'standard_fee': room.standard_fee,
-                    'edb_fee': room.edb_fee,
-                    'quota_kwh': room.quota_kwh,
+                    'standard_fee': number(room.standard_fee),
+                    'edb_fee': number(room.edb_fee),
+                    'quota_kwh': number(room.quota_kwh),
                     'vacant_beds_count': room.vacant_beds_count,
                     'occupied_beds_count': room.occupied_beds_count,
                     'is_full': room.is_full,
@@ -191,7 +192,8 @@ def room_catalog_view(request):
     # Filters
     hostel_id = request.GET.get('hostel_id')
     if hostel_id:
-        qs = qs.filter(floor__block__hostel_id=hostel_id)
+        # An id that is not a number matches no hostel.
+        qs = qs.filter(floor__block__hostel_id=hostel_id) if hostel_id.isdecimal() else qs.none()
 
     gender = request.GET.get('gender')
     if gender:
@@ -254,9 +256,9 @@ def room_catalog_view(request):
             'cooling_type': r.cooling_type,
             'status': r.status,
             'status_display': r.get_status_display(),
-            'standard_fee': r.standard_fee,
-            'edb_fee': r.edb_fee,
-            'quota_kwh': r.quota_kwh,
+            'standard_fee': number(r.standard_fee),
+            'edb_fee': number(r.edb_fee),
+            'quota_kwh': number(r.quota_kwh),
             'vacant_beds_count': r.vacant_beds_count,
             'occupied_beds_count': r.occupied_beds_count,
             'is_full': r.is_full,
@@ -303,9 +305,9 @@ def room_detail_view(request, pk):
             'cooling_type': room.cooling_type,
             'status': room.status,
             'status_display': room.get_status_display(),
-            'standard_fee': room.standard_fee,
-            'edb_fee': room.edb_fee,
-            'quota_kwh': room.quota_kwh,
+            'standard_fee': number(room.standard_fee),
+            'edb_fee': number(room.edb_fee),
+            'quota_kwh': number(room.quota_kwh),
             'vacant_beds_count': room.vacant_beds_count,
             'occupied_beds_count': room.occupied_beds_count,
             'is_full': room.is_full,

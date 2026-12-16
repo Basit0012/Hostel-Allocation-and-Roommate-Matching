@@ -1,17 +1,16 @@
 """
 API Applications & Campus Summary Views.
 """
-import json
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
-from django.views.decorators.http import require_GET, require_POST
+from django.utils import timezone
+from django.views.decorators.http import require_GET
 
 from apps.accounts.models import Role
 from apps.applications.models import AccommodationCycle, HostelApplication, ApplicationStatus
 from apps.applications.services.submission import submit_hostel_application
 from apps.hostels.models import Hostel, Room, Bed, BedStatus
-from apps.students.models import StudentProfile
+from .utils import error_text, number, parse_json_object
 
 
 def _require_student(request):
@@ -20,6 +19,21 @@ def _require_student(request):
     if request.user.role != Role.STUDENT or not hasattr(request.user, 'student_profile'):
         return None, JsonResponse({'error': 'Student account required.'}, status=403)
     return request.user.student_profile, None
+
+
+def _as_id(value):
+    """Positive integer id from JSON, or None when the value is not one."""
+    if isinstance(value, bool):
+        return None
+    try:
+        value = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if 0 < value < 2**63 else None
+
+
+def _is_open(cycle):
+    return cycle.application_start <= timezone.now() <= cycle.application_end
 
 
 def applications_api_view(request):
@@ -47,7 +61,7 @@ def applications_api_view(request):
                         'capacity': c.room.capacity,
                         'is_ac': c.room.is_air_conditioned,
                         'category': c.room.category,
-                        'standard_fee': c.room.standard_fee,
+                        'standard_fee': number(c.room.standard_fee),
                     }
                 choices_data.append({
                     'id': c.id,
@@ -64,8 +78,8 @@ def applications_api_view(request):
                 'academic_year': a.cycle.academic_year,
                 'status': a.status,
                 'status_display': a.get_status_display(),
-                'submitted_at': a.submitted_at.strftime('%Y-%m-%d %H:%M'),
-                'reviewed_at': a.reviewed_at.strftime('%Y-%m-%d %H:%M') if a.reviewed_at else None,
+                'submitted_at': a.submitted_at.isoformat(),
+                'reviewed_at': a.reviewed_at.isoformat() if a.reviewed_at else None,
                 'review_notes': a.review_notes,
                 'choices': choices_data,
             })
@@ -77,9 +91,10 @@ def applications_api_view(request):
                 'name': active_cycle.name,
                 'academic_year': active_cycle.academic_year,
                 'semester': active_cycle.semester,
-                'start_date': active_cycle.application_start.strftime('%Y-%m-%d %H:%M'),
-                'end_date': active_cycle.application_end.strftime('%Y-%m-%d %H:%M'),
+                'start_date': active_cycle.application_start.isoformat(),
+                'end_date': active_cycle.application_end.isoformat(),
                 'is_active': active_cycle.is_active,
+                'is_open': _is_open(active_cycle),
             }
 
         return JsonResponse({
@@ -91,35 +106,34 @@ def applications_api_view(request):
         if not active_cycle:
             return JsonResponse({'error': 'There is no active accommodation cycle for submissions.'}, status=400)
 
-        try:
-            body = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            body = request.POST
+        if not _is_open(active_cycle):
+            if timezone.now() < active_cycle.application_start:
+                opens = timezone.localtime(active_cycle.application_start).strftime('%d %b %Y')
+                return JsonResponse({'error': f'Applications for {active_cycle.name} open on {opens}.'}, status=400)
+            closed = timezone.localtime(active_cycle.application_end).strftime('%d %b %Y')
+            return JsonResponse({'error': f'Applications for {active_cycle.name} closed on {closed}.'}, status=400)
 
-        choices_input = body.get('choices', [])
-        if not choices_input:
+        choices_input = parse_json_object(request).get('choices')
+        if not choices_input or not isinstance(choices_input, list):
             return JsonResponse({'error': 'You must provide at least one prioritized hostel choice.'}, status=400)
 
         choices_data = []
         for item in choices_input:
-            hostel_id = item.get('hostel_id')
-            room_id = item.get('room_id')
-            priority = item.get('priority')
+            if not isinstance(item, dict):
+                return JsonResponse({'error': 'Each choice must name a hostel and a priority.'}, status=400)
 
-            try:
-                hostel = Hostel.objects.get(pk=hostel_id)
-            except Hostel.DoesNotExist:
-                return JsonResponse({'error': f'Invalid hostel selected: {hostel_id}'}, status=400)
+            hostel = Hostel.objects.filter(pk=_as_id(item.get('hostel_id'))).first()
+            if not hostel:
+                return JsonResponse({'error': 'One of the selected hostels does not exist.'}, status=400)
 
             room = None
-            if room_id:
-                try:
-                    room = Room.objects.get(pk=room_id)
-                except Room.DoesNotExist:
-                    pass
+            if item.get('room_id'):
+                room = Room.objects.select_related('floor__block').filter(pk=_as_id(item['room_id'])).first()
+                if not room:
+                    return JsonResponse({'error': 'One of the selected rooms does not exist.'}, status=400)
 
             choices_data.append({
-                'priority': priority,
+                'priority': _as_id(item.get('priority')),
                 'hostel': hostel,
                 'room': room,
             })
@@ -133,7 +147,7 @@ def applications_api_view(request):
                 'status': app.status,
             }, status=201)
         except ValidationError as e:
-            msg = e.message if hasattr(e, 'message') else str(e)
+            msg = error_text(e)
             return JsonResponse({'error': msg}, status=400)
 
     return JsonResponse({'error': 'Method not allowed.'}, status=405)
@@ -172,7 +186,9 @@ def dashboard_summary_view(request):
             allocation = student.allocations.filter(is_active=True).select_related('bed', 'bed__room', 'bed__room__floor__block__hostel').first()
 
             data['student_status'] = {
-                'has_active_application': latest_app is not None,
+                'has_active_application': latest_app is not None and latest_app.status not in (
+                    ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED,
+                ),
                 'latest_app_status': latest_app.status if latest_app else None,
                 'latest_app_status_display': latest_app.get_status_display() if latest_app else None,
                 'has_allocation': allocation is not None,

@@ -1,4 +1,4 @@
-export type PassType = 'DAY_PASS' | 'NIGHT_OUT' | 'LEAVE' | 'EMERGENCY';
+export type PassType = 'DAY_PASS' | 'OUTSTATION_PASS' | 'EMERGENCY_LEAVE';
 
 export type GatePassStatus =
   | 'SUBMITTED'
@@ -22,7 +22,10 @@ export interface GatePassItem {
   actual_return_time: string | null;
   status: GatePassStatus;
   status_display: string;
-  qr_token: string;
+  /** Issued only while the pass can be used at the gate. */
+  qr_token: string | null;
+  student_name: string;
+  student_id: string;
   parent_consent_at: string | null;
   warden_approved_at: string | null;
   warden_remarks: string;

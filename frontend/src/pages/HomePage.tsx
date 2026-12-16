@@ -1,56 +1,40 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  AlertTriangle,
-  ArrowRight,
-  BedDouble,
-  Building2,
-  Calculator,
-  FileCheck2,
-  Info,
-  ShieldAlert,
-  Users,
-} from 'lucide-react';
+import { ArrowRight, Calculator } from 'lucide-react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { useGSAP } from '@gsap/react';
 import { useAuth } from '../context/AuthContext';
 import { applicationsApi } from '../api/applicationsApi';
+import { hostelsApi } from '../api/hostelsApi';
 import { roommatesApi } from '../api/roommatesApi';
 import type { DashboardSummary, HostelApplicationItem } from '../types/application';
+import type { HostelSummary } from '../types/hostel';
 import type { RoommateGroupData } from '../types/roommate';
 import { StudentStageRail } from '../components/allocation/StudentStageRail';
+import { ChoiceList } from '../components/allocation/ChoiceList';
+import { CampusScene } from '../components/home/CampusScene';
+import { Button, ButtonLink, buttonClass } from '../components/common/Button';
+import { EmptyState, ErrorState, Notice, Skeleton } from '../components/common/Feedback';
+import { usePageTitle } from '../components/layout/Page';
 import { EconomicsCalculatorModal } from '../components/economics/EconomicsCalculatorModal';
 import { ContinuousTabs } from '../components/watermelon/ContinuousTabs';
 import { CardSplitAccordion, type AccordionItemData } from '../components/watermelon/CardSplitAccordion';
-import {
-  HOSTEL_POLICY_STATUS,
-  PROHIBITED_APPLIANCES,
-  PROHIBITED_POLICY_NOTE,
-} from '../constants/hostelRules';
+import { HOSTEL_POLICY_STATUS, PROHIBITED_APPLIANCES, PROHIBITED_POLICY_NOTE } from '../constants/hostelRules';
+import { errorMessage, formatNumber, formatRupees } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
-const SAMPLE_REFERENCE_TIERS = [
-  {
-    code: 'Studio 1S AC',
-    roomType: 'Private Pantry & Washroom',
-    standardFee: 120000,
-    edbFee: 110000,
-    quotaKwh: 1000,
-    href: '/rooms?seater=1&cooling=AC',
-  },
-  {
-    code: 'Standard 2S AC',
-    roomType: 'Twin Room. Attached Bath',
-    standardFee: 110000,
-    edbFee: 100000,
-    quotaKwh: 750,
-    href: '/rooms?seater=2&cooling=AC',
-  },
-  {
-    code: 'Standard 4S Cooler',
-    roomType: 'Quad Room. Desert Cooler',
-    standardFee: 72000,
-    edbFee: 62000,
-    quotaKwh: 300,
-    href: '/rooms?seater=4&cooling=COOLER',
-  },
+gsap.registerPlugin(ScrollTrigger, useGSAP);
+
+// Mirrors LPU_FEE_CATALOG in backend/apps/hostels/services/fee_structure.py (ten-month session).
+const FEE_TIERS = [
+  { name: 'Studio, 1 bed, AC', fee: 200000, early: 190000, units: 1000, href: '/rooms?seater=1&cooling=AC&category=STUDIO_APARTMENT' },
+  { name: 'Standard, 1 bed, AC', fee: 163000, early: 153000, units: 1000, href: '/rooms?seater=1&cooling=AC&category=STANDARD' },
+  { name: 'Standard, 2 beds, AC', fee: 143000, early: 133000, units: 750, href: '/rooms?seater=2&cooling=AC&category=STANDARD' },
+  { name: 'Standard, 2 beds, cooler', fee: 123000, early: 113000, units: 400, href: '/rooms?seater=2&cooling=COOLER&category=STANDARD' },
+  { name: 'Standard, 3 beds, AC', fee: 123000, early: 113000, units: 550, href: '/rooms?seater=3&cooling=AC&category=STANDARD' },
+  { name: 'Standard, 4 beds, AC', fee: 103000, early: 93000, units: 500, href: '/rooms?seater=4&cooling=AC&category=STANDARD' },
+  { name: 'Standard, 4 beds, cooler', fee: 93000, early: 83000, units: 300, href: '/rooms?seater=4&cooling=COOLER&category=STANDARD' },
 ] as const;
 
 const DINING_PLANS = [
@@ -67,443 +51,385 @@ const ROOMMATE_FACTORS = [
   { name: 'Cleanliness', weight: 17 },
   { name: 'Study habits', weight: 17 },
   { name: 'Noise tolerance', weight: 11 },
-  { name: 'Dietary habit', weight: 11 },
+  { name: 'Diet', weight: 11 },
   { name: 'Social preference', weight: 11 },
-  { name: 'AC temperature', weight: 11 },
+  { name: 'Room temperature', weight: 11 },
 ] as const;
 
+const RULES: AccordionItemData[] = [
+  {
+    id: 'appliances',
+    title: 'Appliances not allowed in rooms',
+    content: (
+      <>
+        <ul className="list-disc space-y-1 pl-5">
+          {PROHIBITED_APPLIANCES.map((item) => (
+            <li key={item.id}>
+              <span className="font-medium text-foreground">{item.label}.</span> {item.reason}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3">
+          Status: {HOSTEL_POLICY_STATUS}. {PROHIBITED_POLICY_NOTE}
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'choices',
+    title: 'How choices are considered',
+    content:
+      'You rank up to three hostels or rooms and the warden reviews them for the current intake. Selecting a room does not hold it: your bed is assigned only when you are allotted.',
+  },
+  {
+    id: 'fees',
+    title: 'Fee payment and confirmation',
+    content:
+      'This portal does not record fee payments or check-in yet, so those two stages read "Not tracked yet". Keep your payment receipt and confirm with the hostel office.',
+  },
+  {
+    id: 'matching',
+    title: 'How roommate matches are worked out',
+    content:
+      'Your answers to seven questions are compared with those of other students of the same gender, and the result is one overall percentage. Nobody sees your individual answers.',
+  },
+];
+
+const PANEL = 'panel min-w-0 p-5 sm:p-6';
+
 export const HomePage: React.FC = () => {
-  const { user, isAuthenticated, isStudent } = useAuth();
+  usePageTitle('Home');
+  const { user, isAuthenticated, isStudent, isLoading: isAuthLoading } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [hostels, setHostels] = useState<HostelSummary[]>([]);
+  const [campusError, setCampusError] = useState('');
   const [latestApp, setLatestApp] = useState<HostelApplicationItem | null>(null);
   const [roommateGroup, setRoommateGroup] = useState<RoommateGroupData | null>(null);
-  const [referenceTab, setReferenceTab] = useState<'tiers' | 'dining' | 'matching'>('tiers');
+  const [progress, setProgress] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [referenceTab, setReferenceTab] = useState('tiers');
   const [isCalcOpen, setIsCalcOpen] = useState(false);
+  const sectionsRef = useRef<HTMLDivElement>(null);
+
+  const loadCampus = useCallback(() => {
+    setCampusError('');
+    Promise.all([applicationsApi.getDashboardSummary(), hostelsApi.getHostels()])
+      .then(([summaryData, hostelData]) => {
+        setSummary(summaryData);
+        setHostels(hostelData.hostels);
+      })
+      .catch((err) => setCampusError(errorMessage(err, 'Campus vacancies could not be loaded.')));
+  }, []);
+
+  const loadProgress = useCallback(() => {
+    setProgress('loading');
+    Promise.all([applicationsApi.getApplications(), roommatesApi.getGroup()])
+      .then(([apps, groupData]) => {
+        setLatestApp(apps.applications[0] ?? null);
+        setRoommateGroup(groupData.group);
+        setProgress('ready');
+      })
+      .catch(() => setProgress('error'));
+  }, []);
+
+  useEffect(loadCampus, [loadCampus]);
 
   useEffect(() => {
-    let active = true;
-
-    applicationsApi
-      .getDashboardSummary()
-      .then((data) => {
-        if (active) setSummary(data);
-      })
-      .catch(() => {});
-
-    if (isAuthenticated && isStudent) {
-      Promise.allSettled([
-        applicationsApi.getApplications(),
-        roommatesApi.getGroup(),
-      ]).then(([appsResult, groupResult]) => {
-        if (!active) return;
-        if (appsResult.status === 'fulfilled') {
-          setLatestApp(appsResult.value.applications[0] ?? null);
-        }
-        if (groupResult.status === 'fulfilled') {
-          setRoommateGroup(groupResult.value.group ?? null);
-        }
-      });
-    } else {
-      setLatestApp(null);
-      setRoommateGroup(null);
+    if (isAuthLoading) return;
+    if (isStudent) {
+      loadProgress();
+      return;
     }
+    setLatestApp(null);
+    setRoommateGroup(null);
+    setProgress('ready');
+  }, [isAuthLoading, isStudent, loadProgress]);
 
-    return () => {
-      active = false;
-    };
-  }, [isAuthenticated, isStudent]);
+  useGSAP(
+    () => {
+      const media = gsap.matchMedia();
+      media.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.utils.toArray<HTMLElement>('[data-reveal]').forEach((section) => {
+          gsap.from(section, {
+            opacity: 0,
+            y: 24,
+            duration: 0.5,
+            ease: 'power3.out',
+            clearProps: 'opacity,transform',
+            scrollTrigger: { trigger: section, start: 'top 92%', once: true },
+          });
+        });
+      });
+    },
+    { scope: sectionsRef },
+  );
 
   const campus = summary?.campus;
-  const student = user?.student;
-  const activeAlloc = student?.active_allocation;
+  const allocation = user?.student?.active_allocation;
 
-  const primaryCta = (() => {
+  const hero = (() => {
     if (!isAuthenticated) {
-      return { label: 'Sign In to Apply (Up to 3 Choices)', to: '/login' };
+      return {
+        title: 'Choose where you will live on campus',
+        text: 'Compare hostels and floor plans, rank up to three choices, and find a roommate who keeps the same hours.',
+        cta: { label: 'Sign in to apply', to: '/login' },
+      };
     }
-    if (isStudent) {
-      if (activeAlloc) {
-        return { label: 'View Allocation & RMS Desk', to: '/dashboard' };
-      }
-      if (latestApp) {
-        return { label: 'Review Priority Application', to: '/apply' };
-      }
-      return { label: 'Start Priority Application', to: '/apply' };
+    if (!isStudent) {
+      return {
+        title: 'Hostels, residents and requests in one place',
+        text: 'Decide gate passes, follow maintenance tickets and check vacancies in the hostels you look after.',
+        cta: { label: user?.role === 'ADMIN' ? 'Open the hostel office' : 'Open the warden desk', to: '/dashboard' },
+      };
     }
-    return { label: 'Open Warden & Admin Desk', to: '/dashboard' };
+    if (allocation) {
+      return {
+        title: `You are in room ${allocation.room_number}, bed ${allocation.bed_identifier}`,
+        text: `${allocation.hostel_name}. Request gate passes and report room problems from your residence page.`,
+        cta: { label: 'Go to my residence', to: '/dashboard' },
+      };
+    }
+    if (latestApp) {
+      return {
+        title: `Your application is ${latestApp.status_display.toLowerCase()}`,
+        text: 'You can follow it here. The hostel office assigns your bed once the review is complete.',
+        cta: { label: 'View my application', to: '/apply' },
+      };
+    }
+    return {
+      title: 'Choose where you will live on campus',
+      text: 'Compare hostels and floor plans, then rank up to three choices. You can look for a roommate at any time.',
+      cta: { label: 'Start my application', to: '/apply' },
+    };
   })();
-
-  const statusHeadline = (() => {
-    if (!isAuthenticated) {
-      return 'Explore campus hostel wings and submit up to 3 prioritized room choices.';
-    }
-    if (isStudent) {
-      if (activeAlloc) {
-        return `Allocated to ${activeAlloc.hostel_code} Room ${activeAlloc.room_number}, Bed ${activeAlloc.bed_identifier}.`;
-      }
-      if (latestApp) {
-        return `Priority application status: ${latestApp.status_display} (${latestApp.choices.length} of 3 choices recorded).`;
-      }
-      return 'Enrollment verified. Select up to 3 ordered room preferences to enter warden review.';
-    }
-    return `Signed in as ${user?.student?.full_name || user?.student_id_login || user?.email || 'Staff Member'} (${user?.role || 'STAFF'}).`;
-  })();
-
-  const accordionItems: AccordionItemData[] = [
-    {
-      id: 'appliances',
-      title: 'Prohibited Heating Appliances Notice',
-      badge: HOSTEL_POLICY_STATUS,
-      icon: <ShieldAlert size={16} />,
-      content: (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-1.5">
-            {PROHIBITED_APPLIANCES.map((item) => (
-              <span
-                key={item.id}
-                title={item.reason}
-                className="inline-flex items-center rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--danger-ink)]"
-              >
-                {item.label}
-              </span>
-            ))}
-          </div>
-          <p className="m-0 text-xs text-muted-foreground">{PROHIBITED_POLICY_NOTE}</p>
-        </div>
-      ),
-    },
-    {
-      id: 'priority-engine',
-      title: 'Priority Choice Allocation Model (No v1 Seat Locking)',
-      badge: 'Max 3 Choices',
-      icon: <FileCheck2 size={16} />,
-      content:
-        'Applicants inspect wings on the 2D CAD floor plan or room catalog and rank up to 3 room choices. There is no real-time seat lock countdown in v1; wardens review ranked choices per intake cycle.',
-    },
-    {
-      id: 'fee-untracked',
-      title: 'Fee Settlement & Post-Fee Confirmation State',
-      badge: 'Not tracked yet',
-      icon: <AlertTriangle size={16} />,
-      content:
-        'Stages 06 (Fee) and 07 (Confirmed) currently report "Not tracked yet" because backend APIs do not expose fee ledger payment or post-fee check-in confirmation records yet.',
-    },
-    {
-      id: 'roommate-contract',
-      title: 'Roommate Compatibility API Contract',
-      badge: '7 Factors',
-      icon: <Info size={16} />,
-      content:
-        'Candidate discovery computes a single combined percentage compatibility score and room alignment flag across 7 preference factors. Per-factor scores and dealbreakers are omitted unless exposed by backend endpoints.',
-    },
-  ];
 
   return (
-    <div className="container flex flex-col gap-5">
-      {/* Top Status Notice Header (One Primary CTA) */}
-      <section
-        aria-labelledby="student-home-heading"
-        className="rounded-xl border border-border bg-card p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-              Notice Board
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 font-mono text-[11px] font-medium text-accent-text">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent-brand" aria-hidden="true" />
-              Seeded Demo Data
-            </span>
+    <>
+      <section aria-labelledby="home-heading" className="overflow-hidden bg-campus text-campus-foreground">
+        <div className="mx-auto max-w-[1168px] px-4 pt-8 sm:px-6 sm:pt-12">
+          <div className="max-w-[44rem]">
+            <h1
+              id="home-heading"
+              className="text-[2rem] leading-[1.1] font-bold tracking-[-0.03em] sm:text-[clamp(2.5rem,4.2vw,3.25rem)]"
+            >
+              {hero.title}
+            </h1>
+            <p className="mt-4 max-w-[58ch] text-base text-campus-muted sm:text-lg">{hero.text}</p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <ButtonLink to={hero.cta.to} variant="accent">
+                {hero.cta.label}
+                <ArrowRight size={17} aria-hidden="true" />
+              </ButtonLink>
+              <Link
+                to="/hostels"
+                className={buttonClass(
+                  'ghost',
+                  'md',
+                  'border-campus-border text-campus-foreground hover:bg-campus-raised',
+                )}
+              >
+                Browse hostels
+              </Link>
+            </div>
+            <p className="mt-6 text-sm text-campus-muted" aria-live="polite">
+              {campus && (
+                <>
+                  <strong className="font-semibold text-campus-foreground">
+                    {formatNumber(campus.vacant_beds)} of {formatNumber(campus.total_beds)} beds
+                  </strong>{' '}
+                  vacant across {campus.total_hostels} hostels.{' '}
+                  {campus.active_cycle_name && <>Current intake: {campus.active_cycle_name}.</>}
+                </>
+              )}
+            </p>
           </div>
-          {campus?.active_cycle_name && (
-            <span className="font-mono text-xs font-medium text-muted-foreground">
-              Cycle: {campus.active_cycle_name}
-            </span>
-          )}
-        </div>
-
-        <h1
-          id="student-home-heading"
-          className="text-xl sm:text-2xl font-bold tracking-tight text-foreground"
-        >
-          {statusHeadline}
-        </h1>
-
-        <p className="mt-2 max-w-[68ch] text-sm text-muted-foreground">
-          Inspect CAD floor plans and room capacities, optionally form a 7-factor roommate group,
-          and submit up to 3 prioritized room preferences for cycle review.
-        </p>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
-          <Link to={primaryCta.to} className="notice-cta-primary">
-            <span>{primaryCta.label}</span>
-            <ArrowRight size={15} aria-hidden="true" />
-          </Link>
-          <Link to="/hostels" className="notice-link-secondary">
-            <Building2 size={15} aria-hidden="true" />
-            <span>Open 2D CAD Floor Plans</span>
-          </Link>
-          <Link to="/rooms" className="notice-link-secondary">
-            <BedDouble size={15} aria-hidden="true" />
-            <span>Room Catalog</span>
-          </Link>
-          {isAuthenticated && isStudent && (
-            <Link to="/roommates" className="notice-link-secondary">
-              <Users size={15} aria-hidden="true" />
-              <span>Roommate Match</span>
-            </Link>
-          )}
+          <div className="mt-8 min-h-[190px] sm:mt-10">
+            {hostels.length > 0 && <CampusScene hostels={hostels} />}
+            {campusError && (
+              <div className="pb-8">
+                <ErrorState title="Vacancies are not available" message={campusError} onRetry={loadCampus} />
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
-      {/* Live 7-Stage Progress Rail + Watermelon StepIndicator */}
-      <StudentStageRail
-        isAuthenticated={isAuthenticated}
-        user={user}
-        summary={summary}
-        latestApp={latestApp}
-        roommateGroup={roommateGroup}
-      />
-
-      {/* Split Workspace: Inventory / Priority Choices + Campus Info */}
-      <div className="student-home-split">
-        <div className="flex flex-col gap-4">
-          {/* Campus Vacancy Inventory (Live API /api/applications/summary/) */}
-          <section aria-labelledby="inventory-heading" className="py-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3">
-              <div>
-                <span className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                  Campus Capacity
-                </span>
-                <h2 id="inventory-heading" className="mt-0.5 text-base font-semibold text-foreground">
-                  Live bed & room inventory
-                </h2>
-              </div>
-              <Link
-                to="/hostels"
-                className="text-xs font-semibold text-accent-text hover:underline"
-              >
-                Inspect by block
-              </Link>
-            </div>
-
-            <div className="inventory-summary-grid">
-              {[
-                { label: 'Hostels', value: campus ? String(campus.total_hostels) : 'Loading' },
-                { label: 'Total Rooms', value: campus ? campus.total_rooms.toLocaleString() : 'Loading' },
-                {
-                  label: 'Vacant Beds',
-                  value: campus ? campus.vacant_beds.toLocaleString() : 'Loading',
-                  highlight: Boolean(campus && campus.vacant_beds > 0),
-                },
-                { label: 'Total Beds', value: campus ? campus.total_beds.toLocaleString() : 'Loading' },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-xl border border-border bg-card p-3.5"
-                >
-                  <div className="font-mono text-[11px] font-medium text-muted-foreground uppercase">
-                    {stat.label}
-                  </div>
-                  <div
-                    className={`mt-1 font-mono text-lg font-bold tabular-nums ${
-                      stat.highlight ? 'text-accent-text' : 'text-foreground'
-                    }`}
-                  >
-                    {stat.value}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Watermelon ContinuousTabs Reference Section */}
-          <section
-            aria-labelledby="reference-tabs-heading"
-            className="rounded-xl border border-border bg-card p-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-              <div>
-                <span className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                  Reference Tables (Seeded)
-                </span>
-                <h2 id="reference-tabs-heading" className="mt-0.5 text-base font-semibold text-foreground">
-                  Fee tiers, dining plans & match weights
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsCalcOpen(true)}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted"
-              >
-                <Calculator size={14} />
-                <span>Fee Simulator</span>
-              </button>
-            </div>
-
-            <ContinuousTabs
-              value={referenceTab}
-              onChange={(id) => setReferenceTab(id as 'tiers' | 'dining' | 'matching')}
-              tabs={[
-                { id: 'tiers', label: 'Room Tiers' },
-                { id: 'dining', label: 'Dining Plans' },
-                { id: 'matching', label: '7-Factor Weights' },
-              ]}
+      <div ref={sectionsRef} className="page grid grid-cols-[minmax(0,1fr)] gap-12">
+        <section aria-labelledby="progress-heading" data-reveal>
+          <h2 id="progress-heading" className="mb-6 text-xl font-bold sm:text-2xl">
+            {isStudent ? 'Your progress' : 'How allotment works'}
+          </h2>
+          {isAuthLoading || progress === 'loading' ? (
+            <Skeleton
+              label="Loading your progress"
+              rows={7}
+              rowClassName="h-20"
+              className="grid gap-3 lg:grid-cols-7"
             />
+          ) : progress === 'error' ? (
+            <ErrorState
+              title="Your progress could not be loaded"
+              message="Your application and roommate group are safe. Try loading them again."
+              onRetry={loadProgress}
+            />
+          ) : (
+            <StudentStageRail user={user} latestApp={latestApp} roommateGroup={roommateGroup} />
+          )}
+        </section>
 
-            <div className="mt-4 overflow-x-auto border-t border-border pt-2">
-              {referenceTab === 'tiers' && (
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/60 font-mono text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                      <th className="px-3 py-2.5">Room Tier</th>
-                      <th className="px-3 py-2.5 text-right">Standard</th>
-                      <th className="px-3 py-2.5 text-right">EDB Early</th>
-                      <th className="px-3 py-2.5 text-right">kWh Quota</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {SAMPLE_REFERENCE_TIERS.map((tier) => (
-                      <tr key={tier.code} className="hover:bg-muted/40">
-                        <td className="px-3 py-2.5">
-                          <Link
-                            to={tier.href}
-                            className="font-semibold text-foreground hover:text-accent-text hover:underline"
-                          >
-                            {tier.code}
-                          </Link>
-                          <div className="text-xs text-muted-foreground">{tier.roomType}</div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-foreground">
-                          INR {tier.standardFee.toLocaleString('en-IN')}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-accent-text">
-                          INR {tier.edbFee.toLocaleString('en-IN')}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {tier.quotaKwh}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-
-              {referenceTab === 'dining' && (
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/60 font-mono text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                      <th className="px-3 py-2.5">Dining Plan (Pro-Bricks Reference)</th>
-                      <th className="px-3 py-2.5 text-right">Monthly Estimate</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {DINING_PLANS.map((plan) => (
-                      <tr key={plan.name} className="hover:bg-muted/40">
-                        <td className="px-3 py-2.5 font-medium text-foreground">{plan.name}</td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-foreground">
-                          INR {plan.monthlyFee.toLocaleString('en-IN')}/mo
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-
-              {referenceTab === 'matching' && (
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/60 font-mono text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                      <th className="px-3 py-2.5">Compatibility Factor</th>
-                      <th className="px-3 py-2.5 text-right">Backend Weight</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {ROOMMATE_FACTORS.map((factor) => (
-                      <tr key={factor.name} className="hover:bg-muted/40">
-                        <td className="px-3 py-2.5 font-medium text-foreground">{factor.name}</td>
-                        <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-accent-text">
-                          {factor.weight}%
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </section>
-        </div>
-
-        {/* Right Column: Priority Choices + Watermelon CardSplitAccordion Policies */}
-        <div className="flex flex-col gap-4">
-          <section
-            aria-labelledby="priority-choices-heading"
-            className="rounded-xl border border-border bg-card p-5"
-          >
-            <div className="flex items-baseline justify-between gap-2 pb-3">
-              <div>
-                <span className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                  Active Choices
-                </span>
-                <h2 id="priority-choices-heading" className="mt-0.5 text-base font-semibold text-foreground">
-                  {isAuthenticated && isStudent
-                    ? 'Your ranked room choices (max 3)'
-                    : 'How priority submission works'}
-                </h2>
-              </div>
-              <Link to="/apply" className="text-xs font-semibold text-accent-text hover:underline">
-                {isAuthenticated ? 'Edit choices' : 'Sign in'}
-              </Link>
-            </div>
-
-            {isAuthenticated && isStudent && latestApp?.choices?.length ? (
-              <ol className="m-0 flex list-none flex-col divide-y divide-border border-t border-border p-0">
-                {latestApp.choices.map((choice) => (
-                  <li
-                    key={choice.id}
-                    className="flex items-center justify-between gap-3 py-2.5"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted font-mono text-xs font-semibold text-foreground">
-                        {choice.priority}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-foreground">
-                          {choice.hostel_code} · Room {choice.room?.room_number || 'Auto'}
-                        </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {choice.room
-                            ? `${choice.room.capacity}-Seater · ${choice.room.is_ac ? 'AC' : 'Non-AC'}`
-                            : choice.hostel_name}
-                        </div>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="m-0 border-t border-border pt-3 text-sm leading-relaxed text-muted-foreground">
-                No submitted priority choices yet. Select up to 3 preferred blocks or rooms from the catalog or 2D floor plan.
-              </p>
-            )}
-          </section>
-
-          <section aria-labelledby="policy-accordion-heading">
-            <div className="mb-2 flex items-baseline justify-between gap-2">
-              <h2 id="policy-accordion-heading" className="text-sm font-semibold text-foreground">
-                Residence rules & system notes
+        <div className="grid items-start gap-x-10 gap-y-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+          <section aria-labelledby="reference-heading" data-reveal className={PANEL}>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 id="reference-heading" className="text-lg font-semibold">
+                Fees, mess plans and matching
               </h2>
-              <span className="font-mono text-[11px] font-medium text-muted-foreground">
-                Click row to inspect
-              </span>
+              <Button variant="secondary" size="sm" onClick={() => setIsCalcOpen(true)}>
+                <Calculator size={16} aria-hidden="true" />
+                Estimate my fees
+              </Button>
             </div>
-            <CardSplitAccordion items={accordionItems} defaultOpenId="appliances" />
+            <ContinuousTabs
+              label="Reference tables"
+              value={referenceTab}
+              onChange={setReferenceTab}
+              tabs={[
+                { id: 'tiers', label: 'Room fees' },
+                { id: 'dining', label: 'Mess plans' },
+                { id: 'matching', label: 'Roommate matching' },
+              ]}
+              panelClassName="mt-3 min-h-[24rem]"
+            >
+              {referenceTab === 'tiers' && (
+                <>
+                  <ReferenceTable
+                    caption="Room fee for each resident, ten-month session"
+                    head={['Room', 'Fee', 'Early fee', 'Units included']}
+                    rows={FEE_TIERS.map((tier) => [
+                      <Link key="name" to={tier.href} className="text-link">
+                        {tier.name}
+                      </Link>,
+                      formatRupees(tier.fee),
+                      formatRupees(tier.early),
+                      formatNumber(tier.units),
+                    ])}
+                    hideLastOnMobile
+                  />
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    The early fee applies with the Early Decision Benefit. Electricity units are for the whole room.
+                  </p>
+                </>
+              )}
+              {referenceTab === 'dining' && (
+                <ReferenceTable
+                  caption="Mess plans, four meals a day"
+                  head={['Mess plan', 'A month']}
+                  rows={DINING_PLANS.map((plan) => [plan.name, formatRupees(plan.monthlyFee)])}
+                />
+              )}
+              {referenceTab === 'matching' && (
+                <ReferenceTable
+                  caption="How much each answer counts towards a match"
+                  head={['Question', 'Share of the match']}
+                  rows={ROOMMATE_FACTORS.map((factor) => [factor.name, `${factor.weight}%`])}
+                />
+              )}
+            </ContinuousTabs>
           </section>
+
+          <div className="grid min-w-0 gap-12">
+            {isStudent && progress === 'ready' && (
+              <section aria-labelledby="choices-heading" data-reveal>
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+                  <h2 id="choices-heading" className="text-lg font-semibold">
+                    Your ranked choices
+                  </h2>
+                  {latestApp && (
+                    <Link to="/apply" className="text-link text-sm">
+                      View application
+                    </Link>
+                  )}
+                </div>
+                {latestApp ? (
+                  <ChoiceList choices={latestApp.choices} />
+                ) : (
+                  <EmptyState
+                    title="No choices submitted"
+                    action={
+                      !allocation && (
+                        <ButtonLink to="/apply" variant="secondary" size="sm">
+                          Rank my choices
+                        </ButtonLink>
+                      )
+                    }
+                  >
+                    {allocation
+                      ? 'You already have a bed for this session.'
+                      : 'Pick up to three hostels or rooms in order of preference.'}
+                  </EmptyState>
+                )}
+              </section>
+            )}
+
+            <section aria-labelledby="rules-heading" data-reveal>
+              <h2 id="rules-heading" className="mb-3 text-lg font-semibold">
+                Residence rules and notes
+              </h2>
+              <CardSplitAccordion items={RULES} defaultOpenId="appliances" />
+            </section>
+          </div>
         </div>
+
+        {!isAuthenticated && !isAuthLoading && (
+          <Notice
+            title="New to the portal?"
+            action={
+              <ButtonLink to="/register" variant="secondary" size="sm">
+                Activate my account
+              </ButtonLink>
+            }
+          >
+            Enrolled students can activate an account with their student ID and university email.
+          </Notice>
+        )}
       </div>
 
       <EconomicsCalculatorModal isOpen={isCalcOpen} onClose={() => setIsCalcOpen(false)} />
-    </div>
+    </>
+  );
+};
+
+interface ReferenceTableProps {
+  caption: string;
+  head: string[];
+  rows: React.ReactNode[][];
+  hideLastOnMobile?: boolean;
+}
+
+const ReferenceTable: React.FC<ReferenceTableProps> = ({ caption, head, rows, hideLastOnMobile }) => {
+  const cellClass = (index: number) =>
+    cn(index > 0 && 'text-right', hideLastOnMobile && index === head.length - 1 && 'max-sm:hidden');
+  return (
+    <table className="data-table">
+      <caption className="sr-only">{caption}</caption>
+      <thead>
+        <tr>
+          {head.map((label, i) => (
+            <th key={label} scope="col" className={cellClass(i)}>
+              {label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((cells, rowIndex) => (
+          <tr key={rowIndex}>
+            {cells.map((cell, i) => (
+              <td key={i} className={cellClass(i)}>
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 };

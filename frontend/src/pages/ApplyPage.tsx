@@ -1,487 +1,321 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, BedDouble, CheckCircle2, ClipboardList, FileCheck2 } from 'lucide-react';
-import { applicationsApi, ApplicationChoicePayload } from '../api/applicationsApi';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
+import { applicationsApi } from '../api/applicationsApi';
 import { hostelsApi } from '../api/hostelsApi';
-import { HostelSummary } from '../types/hostel';
-import { RoomSummary } from '../types/room';
-import { CycleInfo, HostelApplicationItem } from '../types/application';
-import { Card } from '../components/common/Card';
-import { Badge } from '../components/common/Badge';
-import { Button } from '../components/common/Button';
-import { Spinner } from '../components/common/Spinner';
+import { useAuth } from '../context/AuthContext';
+import type { CycleInfo, HostelApplicationItem } from '../types/application';
+import type { HostelSummary } from '../types/hostel';
+import type { RoomSummary } from '../types/room';
+import { ApplicationRecord } from '../components/allocation/ApplicationRecord';
+import { Button, ButtonLink } from '../components/common/Button';
+import { EmptyState, ErrorState, Notice, Skeleton } from '../components/common/Feedback';
+import { Field } from '../components/common/Field';
+import { Page, PageHeader } from '../components/layout/Page';
+import { errorMessage, formatDate, plural } from '@/lib/format';
 
-interface ChoiceSlotConfig {
-  step: string;
-  title: string;
-  subtitle: string;
-  required: boolean;
-  hostelValue: number | '';
-  setHostelValue: React.Dispatch<React.SetStateAction<number | ''>>;
-  roomValue: number | '';
-  setRoomValue: React.Dispatch<React.SetStateAction<number | ''>>;
+interface Choice {
+  hostelId: string;
+  roomId: string;
 }
+
+interface ApplyData {
+  cycle: CycleInfo | null;
+  applications: HostelApplicationItem[];
+  hostels: HostelSummary[];
+  rooms: RoomSummary[];
+}
+
+const NO_CHOICE: Choice = { hostelId: '', roomId: '' };
+const SLOTS = [
+  { title: 'First choice', hint: 'Considered first.' },
+  { title: 'Second choice', hint: 'Optional. Considered if your first choice is not possible.' },
+  { title: 'Third choice', hint: 'Optional. Considered last.' },
+];
+/** A rejected or cancelled application can be replaced; any other one is on file. */
+const REPLACEABLE = ['REJECTED', 'CANCELLED', 'DRAFT'];
 
 export const ApplyPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+  const { user } = useAuth();
+  const gender = user?.student?.gender;
+  const allocation = user?.student?.active_allocation;
+  const wantedHostel = searchParams.get('hostel') ?? '';
+  const wantedRoom = searchParams.get('room') ?? '';
 
-  const [activeCycle, setActiveCycle] = useState<CycleInfo | null>(null);
-  const [applications, setApplications] = useState<HostelApplicationItem[]>([]);
-  const [hostels, setHostels] = useState<HostelSummary[]>([]);
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
-
-  const [isLoading, setIsLoading] = useState(true);
+  const [data, setData] = useState<ApplyData | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [choices, setChoices] = useState<Choice[]>([NO_CHOICE, NO_CHOICE, NO_CHOICE]);
+  const [prefillNote, setPrefillNote] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
 
-  const preselectedHostel = searchParams.get('hostel') ? Number(searchParams.get('hostel')) : undefined;
-  const preselectedRoom = searchParams.get('room') ? Number(searchParams.get('room')) : undefined;
-  const preselectedBed = searchParams.get('bed') || undefined;
+  const latestLoad = useRef(0);
 
-  const [choice1Hostel, setChoice1Hostel] = useState<number | ''>(preselectedHostel || '');
-  const [choice1Room, setChoice1Room] = useState<number | ''>(preselectedRoom || '');
+  const load = useCallback(async () => {
+    // Only the newest load may fill in the form, so it never resets choices being made.
+    const loadId = ++latestLoad.current;
+    setData(null);
+    setLoadError('');
+    try {
+      const [appData, hostelData, roomData] = await Promise.all([
+        applicationsApi.getApplications(),
+        hostelsApi.getHostels(),
+        hostelsApi.getRooms({ vacant_only: true }),
+      ]);
+      if (loadId !== latestLoad.current) return;
+      const hostels = hostelData.hostels
+        .filter((h) => h.status === 'ACTIVE' && (h.gender_policy === 'CO_ED' || h.gender_policy === gender))
+        .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+      setData({ cycle: appData.active_cycle, applications: appData.applications, hostels, rooms: roomData.rooms });
 
-  const [choice2Hostel, setChoice2Hostel] = useState<number | ''>('');
-  const [choice2Room, setChoice2Room] = useState<number | ''>('');
-
-  const [choice3Hostel, setChoice3Hostel] = useState<number | ''>('');
-  const [choice3Room, setChoice3Room] = useState<number | ''>('');
+      if (!wantedHostel && !wantedRoom) return;
+      const room = roomData.rooms.find((r) => String(r.id) === wantedRoom);
+      const hostelId = room ? String(room.hostel_id) : wantedHostel;
+      const hostel = hostels.find((h) => String(h.id) === hostelId);
+      if (!hostel) {
+        setPrefillNote({ tone: 'warning', text: 'The hostel you picked is not open to you. Choose one from the list.' });
+        return;
+      }
+      setChoices([{ hostelId, roomId: room ? String(room.id) : '' }, NO_CHOICE, NO_CHOICE]);
+      if (room) {
+        setPrefillNote({
+          tone: 'info',
+          text: `${hostel.code}, room ${room.room_number} is filled in as your first choice. You can change it before you submit.`,
+        });
+      } else if (wantedRoom) {
+        setPrefillNote({
+          tone: 'warning',
+          text: `The room you picked in ${hostel.code} has no vacant beds now. Choose another room, or any available room.`,
+        });
+      }
+    } catch (err) {
+      if (loadId !== latestLoad.current) return;
+      setLoadError(errorMessage(err, 'The application form could not be loaded.'));
+    }
+  }, [gender, wantedHostel, wantedRoom]);
 
   useEffect(() => {
-    setIsLoading(true);
-    Promise.all([
-      applicationsApi.getApplications(),
-      hostelsApi.getHostels(),
-      hostelsApi.getRooms({ vacant_only: true }),
-    ])
-      .then(([appData, hostelData, roomData]) => {
-        setActiveCycle(appData.active_cycle);
-        setApplications(appData.applications);
-        setHostels(hostelData.hostels);
-        setRooms(roomData.rooms);
+    void load();
+  }, [load]);
 
-        if (preselectedRoom) {
-          const target = roomData.rooms.find((r) => r.id === preselectedRoom);
-          if (target) {
-            setChoice1Hostel(target.hostel_id);
-            setChoice1Room(target.id);
-          }
-        }
-      })
-      .catch((err) => setErrorMsg(err.message || 'Failed to load application portal data.'))
-      .finally(() => setIsLoading(false));
-  }, [preselectedRoom]);
-
-  const getFilteredRooms = (hostelId: number | '') => {
-    if (!hostelId) return [];
-    return rooms.filter((r) => r.hostel_id === Number(hostelId));
+  const updateChoice = (index: number, next: Choice) => {
+    setChoices((current) => current.map((choice, i) => (i === index ? next : choice)));
+    setError('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg('');
-    setSuccessMsg('');
-
-    if (!choice1Hostel) {
-      setErrorMsg('Choice #1 Hostel selection is mandatory.');
+    const filled = choices.filter((choice) => choice.hostelId);
+    if (new Set(filled.map((c) => `${c.hostelId}/${c.roomId}`)).size !== filled.length) {
+      setError('Two of your choices are the same. Pick a different hostel or room for one of them.');
       return;
     }
-
-    const payload: ApplicationChoicePayload[] = [
-      {
-        priority: 1,
-        hostel_id: Number(choice1Hostel),
-        room_id: choice1Room ? Number(choice1Room) : undefined,
-      },
-    ];
-
-    if (choice2Hostel) {
-      payload.push({
-        priority: 2,
-        hostel_id: Number(choice2Hostel),
-        room_id: choice2Room ? Number(choice2Room) : undefined,
-      });
-    }
-
-    if (choice3Hostel) {
-      payload.push({
-        priority: 3,
-        hostel_id: Number(choice3Hostel),
-        room_id: choice3Room ? Number(choice3Room) : undefined,
-      });
-    }
-
+    setError('');
     setIsSubmitting(true);
     try {
-      const res = await applicationsApi.submitApplication(payload);
-      setSuccessMsg(res.message || 'Residential preference slate filed successfully.');
+      await applicationsApi.submitApplication(
+        filled.map((choice, i) => ({
+          priority: i + 1,
+          hostel_id: Number(choice.hostelId),
+          room_id: choice.roomId ? Number(choice.roomId) : undefined,
+        })),
+      );
+      setSuccess('Your application has been submitted. The warden will review your choices.');
       const updated = await applicationsApi.getApplications();
-      setApplications(updated.applications);
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit application.');
+      setData((current) => current && { ...current, applications: updated.applications });
+    } catch (err) {
+      setError(errorMessage(err, 'Your application could not be submitted. Try again.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const hasSubmittedApp = Boolean(
-    activeCycle &&
-      applications.some(
-        (a) =>
-          a.cycle_name === activeCycle.name &&
-          ['SUBMITTED', 'UNDER_REVIEW', 'ALLOCATED', 'WAITLISTED'].includes(a.status),
-      ),
-  );
+  const cycle = data?.cycle;
+  const current = cycle && data.applications.find((a) => a.cycle_name === cycle.name);
+  const onFile = current && !REPLACEABLE.includes(current.status);
 
-  const selectedRoomPreview = preselectedRoom ? rooms.find((r) => r.id === preselectedRoom) : undefined;
+  const renderBody = () => {
+    if (loadError) {
+      return <ErrorState title="The form is not available" message={loadError} onRetry={load} />;
+    }
+    if (!data) return <Skeleton label="Loading the application form" rows={3} rowClassName="h-40" />;
 
-  const choiceSlots: ChoiceSlotConfig[] = [
-    {
-      step: '01',
-      title: 'Primary Choice (Required)',
-      subtitle: 'Your highest priority hostel tower & preferred room for merit allocation.',
-      required: true,
-      hostelValue: choice1Hostel,
-      setHostelValue: setChoice1Hostel,
-      roomValue: choice1Room,
-      setRoomValue: setChoice1Room,
-    },
-    {
-      step: '02',
-      title: 'Secondary Fallback',
-      subtitle: 'Considered automatically if Choice #1 reaches full bed saturation.',
-      required: false,
-      hostelValue: choice2Hostel,
-      setHostelValue: setChoice2Hostel,
-      roomValue: choice2Room,
-      setRoomValue: setChoice2Room,
-    },
-    {
-      step: '03',
-      title: 'Third Fallback',
-      subtitle: 'Recommended buffer wing so you retain seat priority in the active round.',
-      required: false,
-      hostelValue: choice3Hostel,
-      setHostelValue: setChoice3Hostel,
-      roomValue: choice3Room,
-      setRoomValue: setChoice3Room,
-    },
-  ];
-
-  return (
-    <div className="container">
-      {/* Tonal Header Banner */}
-      <section className="m3-tonal-banner">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-end',
-            flexWrap: 'wrap',
-            gap: '1rem',
-          }}
-        >
-          <div>
-            <span className="m3-eyebrow-pill" style={{ marginBottom: '0.75rem' }}>
-              <ClipboardList size={13} />
-              Residential Preference Slate
-            </span>
-            <h1 className="m3-headline-medium" style={{ margin: '0.25rem 0 0.4rem', color: 'var(--on-surface)' }}>
-              Official Hostel Application
-            </h1>
-            <p className="m3-body-medium" style={{ margin: 0, color: 'var(--on-surface-variant)', maxWidth: '62ch' }}>
-              Submit up to three ordered hostel and room preferences for automated academic-year allotment processing.
-            </p>
-          </div>
-
-          {activeCycle && (
-            <div
-              style={{
-                padding: '0.75rem 1.15rem',
-                borderRadius: 'var(--md-sys-shape-corner-large)',
-                backgroundColor: 'var(--surface)',
-                border: '1px solid var(--outline-variant)',
-              }}
-            >
-              <div className="m3-label-small" style={{ color: 'var(--on-surface-variant)', textTransform: 'uppercase' }}>
-                Active Intake Cycle
-              </div>
-              <div className="m3-title-small" style={{ color: 'var(--primary)', fontWeight: 700 }}>
-                {activeCycle.name} ({activeCycle.academic_year})
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {isLoading ? (
-        <Spinner label="Loading intake cycle and available rooms..." />
-      ) : !activeCycle ? (
-        <div
-          style={{
-            padding: '1.25rem 1.5rem',
-            backgroundColor: 'var(--md-sys-color-warning-container)',
-            borderRadius: 'var(--md-sys-shape-corner-large)',
-            border: '1px solid var(--outline-variant)',
-            color: 'var(--md-sys-color-on-warning-container)',
-            fontSize: '0.9375rem',
-            fontWeight: 500,
-          }}
-        >
-          No active accommodation intake cycle is currently accepting student submissions.
-        </div>
-      ) : hasSubmittedApp ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          <Card variant="tonal" style={{ padding: '1.5rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--primary)', fontWeight: 700, marginBottom: '0.3rem' }}>
-                  <FileCheck2 size={18} />
-                  Application Already On File
-                </div>
-                <p className="m3-body-medium" style={{ margin: 0, color: 'var(--on-surface-variant)', maxWidth: '60ch' }}>
-                  You have an active residential application filed for {activeCycle.name}. University policy permits one active slate per academic intake cycle.
-                </p>
-              </div>
-              <Button variant="primary" size="md" onClick={() => navigate('/dashboard')}>
-                Track Status on Dashboard
-                <ArrowRight size={16} />
-              </Button>
-            </div>
-          </Card>
-
-          <h2 className="m3-title-large" style={{ margin: 0, color: 'var(--on-surface)' }}>
-            Submitted Application Record
-          </h2>
-
-          {applications.map((app) => (
-            <Card key={app.id} variant="outlined" style={{ padding: '1.35rem' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '0.75rem',
-                  paddingBottom: '0.9rem',
-                  marginBottom: '1rem',
-                  borderBottom: '1px solid var(--outline-variant)',
-                }}
-              >
-                <div>
-                  <h3 className="m3-title-large" style={{ margin: '0 0 0.2rem', color: 'var(--on-surface)' }}>
-                    Application #{app.id} · {app.cycle_name}
-                  </h3>
-                  <span className="m3-body-small tabular-nums" style={{ color: 'var(--on-surface-variant)' }}>
-                    Filed {app.submitted_at}
-                  </span>
-                </div>
-                <Badge
-                  variant={app.status === 'ALLOCATED' ? 'success' : app.status === 'SUBMITTED' ? 'info' : 'warning'}
-                  size="md"
-                >
-                  {app.status_display}
-                </Badge>
-              </div>
-
-              <div style={{ display: 'grid', gap: '0.6rem' }}>
-                {app.choices.map((c) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      padding: '0.8rem 1rem',
-                      backgroundColor: 'var(--surface-container-low)',
-                      border: '1px solid var(--outline-variant)',
-                      borderRadius: 'var(--md-sys-shape-corner-medium)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '0.5rem',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <span className="m3-badge-step">0{c.priority}</span>
-                      <span className="m3-title-small" style={{ color: 'var(--on-surface)', fontWeight: 700 }}>
-                        {c.hostel_name} ({c.hostel_code})
-                      </span>
-                    </div>
-                    {c.room && (
-                      <Badge variant="neutral" size="sm">
-                        Room {c.room.room_number} ({c.room.capacity}-Seater)
-                      </Badge>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </Card>
+    const records = data.applications.length > 0 && (
+      <section aria-labelledby="records-heading" data-enter className="mt-8">
+        <h2 id="records-heading" className="mb-3 text-lg font-semibold">
+          {data.applications.length > 1 ? 'Your applications' : 'Your application'}
+        </h2>
+        <div className="grid gap-4">
+          {data.applications.map((app) => (
+            <ApplicationRecord key={app.id} application={app} />
           ))}
         </div>
-      ) : (
-        <div style={{ maxWidth: '820px', margin: '0 auto' }}>
-          {/* Preselected Blueprint / Catalog Callout */}
-          {(selectedRoomPreview || preselectedRoom) && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.75rem',
-                padding: '0.95rem 1.2rem',
-                marginBottom: '1.25rem',
-                borderRadius: 'var(--md-sys-shape-corner-large)',
-                backgroundColor: 'var(--primary-container)',
-                color: 'var(--on-primary-container)',
-                border: '1px solid var(--outline-variant)',
-              }}
-            >
-              <BedDouble size={20} />
-              <div className="m3-body-medium" style={{ fontWeight: 600 }}>
-                Pre-selected from Blueprint:{' '}
-                {selectedRoomPreview
-                  ? `${selectedRoomPreview.hostel_code} · Room ${selectedRoomPreview.room_number} (${selectedRoomPreview.capacity}-Seater)`
-                  : `Room #${preselectedRoom}`}
-                {preselectedBed ? ` · Bed ${preselectedBed}` : ''} locked as Choice #1.
-              </div>
-            </div>
+      </section>
+    );
+
+    if (success || onFile) {
+      return (
+        <>
+          <Notice
+            tone={success ? 'success' : 'info'}
+            title={success ? 'Application submitted' : 'Your application is on file'}
+            action={
+              <ButtonLink to="/dashboard" variant="secondary" size="sm">
+                Go to my residence
+              </ButtonLink>
+            }
+          >
+            {success || `You can have one application for ${cycle?.name}. Its status is shown below.`}
+          </Notice>
+          {records}
+        </>
+      );
+    }
+
+    if (allocation) {
+      return (
+        <>
+          <Notice title="You already have a bed for this session">
+            {allocation.hostel_name}, room {allocation.room_number}, bed {allocation.bed_identifier}. Contact the hostel
+            office if you need to move.
+          </Notice>
+          {records}
+        </>
+      );
+    }
+
+    if (!cycle || !cycle.is_open) {
+      const upcoming = cycle && new Date(cycle.start_date) > new Date();
+      return (
+        <>
+          <EmptyState
+            title="Applications are closed"
+            action={
+              <ButtonLink to="/hostels" variant="secondary" size="sm">
+                Browse hostels
+              </ButtonLink>
+            }
+          >
+            {!cycle
+              ? 'No intake is open right now. You can still compare hostels and rooms.'
+              : upcoming
+                ? `Applications for ${cycle.name} open on ${formatDate(cycle.start_date)}.`
+                : `Applications for ${cycle.name} closed on ${formatDate(cycle.end_date)}.`}
+          </EmptyState>
+          {records}
+        </>
+      );
+    }
+
+    return (
+      <>
+        <form onSubmit={handleSubmit} data-enter>
+          {current?.status === 'REJECTED' && (
+            <Notice tone="warning" className="mb-4">
+              Your last application was not approved. You can submit new choices.
+            </Notice>
           )}
-
-          <Card variant="elevated" style={{ padding: '1.6rem' }}>
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              {successMsg && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    padding: '0.85rem 1rem',
-                    backgroundColor: 'var(--md-sys-color-success-container)',
-                    color: 'var(--md-sys-color-on-success-container)',
-                    border: '1px solid var(--outline-variant)',
-                    borderRadius: 'var(--md-sys-shape-corner-medium)',
-                    fontSize: '0.875rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  <CheckCircle2 size={17} />
-                  {successMsg}
-                </div>
-              )}
-
-              {errorMsg && (
-                <div
-                  style={{
-                    padding: '0.85rem 1rem',
-                    backgroundColor: 'var(--error-container)',
-                    color: 'var(--on-error-container)',
-                    border: '1px solid var(--outline-variant)',
-                    borderRadius: 'var(--md-sys-shape-corner-medium)',
-                    fontSize: '0.875rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  {errorMsg}
-                </div>
-              )}
-
-              {choiceSlots.map((slot) => (
-                <div
-                  key={slot.step}
-                  style={{
-                    padding: '1.25rem',
-                    borderRadius: 'var(--md-sys-shape-corner-large)',
-                    backgroundColor: 'var(--surface-container-low)',
-                    border: '1px solid var(--outline-variant)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-                    <span className="m3-badge-step">{slot.step}</span>
-                    <div>
-                      <h2 className="m3-title-medium" style={{ margin: 0, color: 'var(--on-surface)', fontWeight: 700 }}>
-                        {slot.title}
-                      </h2>
-                      <p className="m3-body-small" style={{ margin: '0.15rem 0 0', color: 'var(--on-surface-variant)' }}>
-                        {slot.subtitle}
-                      </p>
+          {prefillNote && (
+            <Notice tone={prefillNote.tone} className="mb-4">
+              {prefillNote.text}
+            </Notice>
+          )}
+          <ol className="panel divide-y divide-border">
+            {SLOTS.map((slot, index) => {
+              const choice = choices[index];
+              const rooms = data.rooms.filter((r) => String(r.hostel_id) === choice.hostelId);
+              return (
+                <li key={slot.title}>
+                  <fieldset className="grid gap-4 p-4 sm:p-6 md:grid-cols-[13rem_minmax(0,1fr)]">
+                    <legend className="sr-only">{slot.title}</legend>
+                    <div className="flex gap-3">
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-accent-text"
+                      >
+                        {index + 1}
+                      </span>
+                      <div>
+                        <p className="pt-1 font-semibold">{slot.title}</p>
+                        <p className="mt-0.5 text-sm text-muted-foreground">{slot.hint}</p>
+                      </div>
                     </div>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-                      gap: '1rem',
-                    }}
-                  >
-                    <div>
-                      <label
-                        className="m3-label-small"
-                        style={{
-                          display: 'block',
-                          color: 'var(--on-surface-variant)',
-                          textTransform: 'uppercase',
-                          marginBottom: '0.35rem',
-                        }}
-                      >
-                        Hostel Complex {slot.required ? '*' : ''}
-                      </label>
-                      <select
-                        className="m3-field-control"
-                        required={slot.required}
-                        value={slot.hostelValue}
-                        onChange={(e) => {
-                          slot.setHostelValue(e.target.value ? Number(e.target.value) : '');
-                          slot.setRoomValue('');
-                        }}
-                      >
-                        <option value="">{slot.required ? 'Select Primary Hostel...' : 'Skip Optional Choice...'}</option>
-                        {hostels.map((h) => (
-                          <option key={h.id} value={h.id}>
-                            {h.code} · {h.name} ({h.vacant_beds} vacant)
-                          </option>
-                        ))}
-                      </select>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Hostel">
+                        {(control) => (
+                          <select
+                            {...control}
+                            required={index === 0}
+                            value={choice.hostelId}
+                            onChange={(e) => updateChoice(index, { hostelId: e.target.value, roomId: '' })}
+                          >
+                            <option value="">{index === 0 ? 'Select a hostel' : 'No choice'}</option>
+                            {data.hostels.map((h) => (
+                              <option key={h.id} value={h.id}>
+                                {h.name}, {h.vacant_beds} vacant
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </Field>
+                      <Field label="Room">
+                        {(control) => (
+                          <select
+                            {...control}
+                            disabled={!choice.hostelId}
+                            value={choice.roomId}
+                            onChange={(e) => updateChoice(index, { ...choice, roomId: e.target.value })}
+                          >
+                            <option value="">Any available room</option>
+                            {rooms.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.room_number}, {r.block_name}, {plural(r.capacity, 'bed')},{' '}
+                                {r.is_air_conditioned ? 'AC' : 'cooler'}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </Field>
                     </div>
+                  </fieldset>
+                </li>
+              );
+            })}
+          </ol>
+          {error && (
+            <Notice tone="error" className="mt-4">
+              {error}
+            </Notice>
+          )}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+            <p className="max-w-[52ch] flex-1 basis-64 text-sm text-muted-foreground">
+              You can submit one application for this intake, and it cannot be edited afterwards. Submitting does not hold
+              a bed.
+            </p>
+            <Button type="submit" isLoading={isSubmitting}>
+              Submit application
+              <ArrowRight size={17} aria-hidden="true" />
+            </Button>
+          </div>
+        </form>
+        {records}
+      </>
+    );
+  };
 
-                    <div>
-                      <label
-                        className="m3-label-small"
-                        style={{
-                          display: 'block',
-                          color: 'var(--on-surface-variant)',
-                          textTransform: 'uppercase',
-                          marginBottom: '0.35rem',
-                        }}
-                      >
-                        Specific Room Preference
-                      </label>
-                      <select
-                        className="m3-field-control"
-                        value={slot.roomValue}
-                        onChange={(e) => slot.setRoomValue(e.target.value ? Number(e.target.value) : '')}
-                        disabled={!slot.hostelValue}
-                      >
-                        <option value="">Any Available Room</option>
-                        {getFilteredRooms(slot.hostelValue).map((r) => (
-                          <option key={r.id} value={r.id}>
-                            Room {r.room_number} · {r.block_name} ({r.capacity}-Seater, {r.is_air_conditioned ? 'AC' : 'Cooler'})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              <Button type="submit" variant="primary" size="lg" isLoading={isSubmitting} style={{ width: '100%' }}>
-                Submit Official Application
-                <ArrowRight size={17} />
-              </Button>
-            </form>
-          </Card>
-        </div>
-      )}
-    </div>
+  return (
+    <Page title="Application" ready={Boolean(data)} className="max-w-[960px]">
+      <PageHeader
+        title="Hostel application"
+        description={
+          cycle?.is_open && !onFile && !success && !allocation
+            ? `Rank up to three choices for ${cycle.name}. Applications close on ${formatDate(cycle.end_date)}.`
+            : 'Rank up to three hostels or rooms for each intake.'
+        }
+      />
+      {renderBody()}
+    </Page>
   );
 };

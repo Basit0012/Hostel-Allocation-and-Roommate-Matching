@@ -1,74 +1,69 @@
 import React from 'react';
+import { CheckCircle2, CircleDashed, Clock, Info, XCircle, type LucideIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
-export type BadgeVariant = 'primary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+const TONES: Record<Tone, { className: string; icon: LucideIcon }> = {
+  neutral: { className: 'border-border-strong bg-muted text-muted-foreground', icon: CircleDashed },
+  info: { className: 'border-border-strong bg-background text-foreground', icon: Info },
+  success: { className: 'border-ok-border bg-ok-bg text-ok', icon: CheckCircle2 },
+  warning: { className: 'border-warn-border bg-warn-bg text-warn', icon: Clock },
+  danger: { className: 'border-bad-border bg-bad-bg text-bad', icon: XCircle },
+};
 
 interface BadgeProps {
-  children: React.ReactNode;
-  variant?: BadgeVariant;
-  size?: 'sm' | 'md';
+  tone?: Tone;
+  /** Pass null for a plain tag that is not a status. */
+  icon?: LucideIcon | null;
   className?: string;
-  style?: React.CSSProperties;
+  children: React.ReactNode;
 }
 
-export const Badge: React.FC<BadgeProps> = ({
-  children,
-  variant = 'neutral',
-  size = 'md',
-  className = '',
-  style: customStyle,
-}) => {
-  const variantStyles: Record<BadgeVariant, React.CSSProperties> = {
-    primary: {
-      backgroundColor: 'var(--primary-tint)',
-      color: 'var(--primary-ink)',
-      border: '1px solid var(--primary)',
-    },
-    success: {
-      backgroundColor: 'var(--available-bg)',
-      color: 'var(--available-ink)',
-      border: '1px solid var(--available-border)',
-    },
-    warning: {
-      backgroundColor: 'var(--warning-bg)',
-      color: 'var(--warning-ink)',
-      border: '1px solid var(--warning-border)',
-    },
-    danger: {
-      backgroundColor: 'var(--danger-bg)',
-      color: 'var(--danger-ink)',
-      border: '1px solid var(--danger-border)',
-    },
-    info: {
-      backgroundColor: 'var(--paper-recessed)',
-      color: 'var(--ink)',
-      border: '1px solid var(--border-strong)',
-    },
-    neutral: {
-      backgroundColor: 'var(--paper-recessed)',
-      color: 'var(--ink-secondary)',
-      border: '1px solid var(--border)',
-    },
-  };
-
-  const style: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '0.35rem',
-    borderRadius: 'var(--radius-sm)',
-    fontFamily: 'var(--font-sans)',
-    fontWeight: 600,
-    fontSize: size === 'sm' ? '0.6875rem' : '0.75rem',
-    padding: size === 'sm' ? '3px 8px' : '4px 10px',
-    lineHeight: 1.25,
-    letterSpacing: '0.03em',
-    whiteSpace: 'nowrap',
-    ...variantStyles[variant],
-    ...customStyle,
-  };
-
+export const Badge: React.FC<BadgeProps> = ({ tone = 'neutral', icon, className, children }) => {
+  const Icon = icon === undefined ? TONES[tone].icon : icon;
   return (
-    <span style={style} className={className}>
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.8125rem] font-medium whitespace-nowrap',
+        TONES[tone].className,
+        className,
+      )}
+    >
+      {Icon && <Icon size={13} strokeWidth={2.25} aria-hidden="true" />}
       {children}
     </span>
   );
 };
+
+const STATUS_TONES: Record<string, Tone> = {
+  // Applications
+  SUBMITTED: 'warning',
+  UNDER_REVIEW: 'warning',
+  WAITLISTED: 'warning',
+  APPROVED: 'success',
+  ALLOCATED: 'success',
+  REJECTED: 'danger',
+  // Gate passes
+  PENDING_PARENT: 'warning',
+  PENDING_WARDEN: 'warning',
+  ACTIVE_OUTSIDE: 'info',
+  OVERDUE: 'danger',
+  // Maintenance
+  OPEN: 'warning',
+  ASSIGNED: 'info',
+  IN_PROGRESS: 'info',
+  ESCALATED: 'danger',
+  RESOLVED: 'success',
+  // Roommate requests
+  PENDING: 'warning',
+  ACCEPTED: 'success',
+  // Hostels
+  ACTIVE: 'success',
+  MAINTENANCE: 'warning',
+};
+
+/** Server status shown as colour, icon and the server's own label. */
+export const StatusBadge: React.FC<{ status: string; label: string }> = ({ status, label }) => (
+  <Badge tone={STATUS_TONES[status] ?? 'neutral'}>{label}</Badge>
+);

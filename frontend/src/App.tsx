@@ -4,9 +4,9 @@ import { MotionConfig } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Layout } from './components/layout/Layout';
-import { Spinner } from './components/common/Spinner';
+import { Skeleton } from './components/common/Feedback';
 
-// Route-level code-split pages for production performance
+// Route-level code splitting
 const HomePage = lazy(() => import('./pages/HomePage').then(m => ({ default: m.HomePage })));
 const HostelsPage = lazy(() => import('./pages/HostelsPage').then(m => ({ default: m.HostelsPage })));
 const HostelDetailPage = lazy(() => import('./pages/HostelDetailPage').then(m => ({ default: m.HostelDetailPage })));
@@ -18,8 +18,8 @@ const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
 
 const PageLoader: React.FC = () => (
-  <div className="min-h-[50vh] flex items-center justify-center">
-    <Spinner label="Loading page..." />
+  <div className="page">
+    <Skeleton label="Loading the page" rows={3} rowClassName="h-28" />
   </div>
 );
 
@@ -30,9 +30,7 @@ const ProtectedRoute: React.FC<{
   const { user, isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
 
-  if (isLoading) {
-    return <Spinner label="Authenticating session..." />;
-  }
+  if (isLoading) return <PageLoader />;
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
@@ -44,6 +42,8 @@ const ProtectedRoute: React.FC<{
 
   return <>{children}</>;
 };
+
+const studentsOnly = (page: React.ReactNode) => <ProtectedRoute allowedRoles={['STUDENT']}>{page}</ProtectedRoute>;
 
 export const App: React.FC = () => {
   return (
@@ -59,23 +59,8 @@ export const App: React.FC = () => {
                   <Route path="/hostels/:id" element={<HostelDetailPage />} />
                   <Route path="/rooms" element={<RoomCatalogPage />} />
 
-                  {/* Protected Routes */}
-                  <Route
-                    path="/roommates"
-                    element={
-                      <ProtectedRoute allowedRoles={['STUDENT']}>
-                        <RoommatesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/apply"
-                    element={
-                      <ProtectedRoute allowedRoles={['STUDENT']}>
-                        <ApplyPage />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/roommates" element={studentsOnly(<RoommatesPage />)} />
+                  <Route path="/apply" element={studentsOnly(<ApplyPage />)} />
                   <Route
                     path="/dashboard"
                     element={
@@ -85,11 +70,9 @@ export const App: React.FC = () => {
                     }
                   />
 
-                  {/* Auth Routes */}
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
 
-                  {/* Fallback */}
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>

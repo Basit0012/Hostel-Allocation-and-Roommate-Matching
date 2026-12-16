@@ -2,7 +2,6 @@
 API Roommates Views: 7-factor preference management, deterministic match recommendations,
 search, and request workflows.
 """
-import json
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
@@ -26,6 +25,7 @@ from apps.roommates.services.requests import (
     get_student_selected_room,
 )
 from apps.students.models import StudentProfile
+from .utils import error_text, parse_json_object, text_field
 
 
 def _require_student(request):
@@ -63,10 +63,7 @@ def preferences_api_view(request):
         })
 
     elif request.method == 'POST':
-        try:
-            body = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            body = request.POST
+        body = parse_json_object(request)
 
         try:
             sleeping_schedule = int(body.get('sleeping_schedule', 3))
@@ -76,7 +73,7 @@ def preferences_api_view(request):
             food_preference = body.get('food_preference', FoodPreference.FLEXIBLE)
             social_preference = int(body.get('social_preference', 3))
             temperature_pref = int(body.get('temperature_pref', 3))
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError):
             return JsonResponse({'error': 'Invalid numerical values provided.'}, status=400)
 
         if not pref:
@@ -107,7 +104,7 @@ def preferences_api_view(request):
                 }
             })
         except ValidationError as e:
-            return JsonResponse({'error': e.message_dict if hasattr(e, 'message_dict') else str(e)}, status=400)
+            return JsonResponse({'error': error_text(e)}, status=400)
 
     return JsonResponse({'error': 'Method not allowed.'}, status=405)
 
@@ -225,8 +222,8 @@ def roommate_requests_list_view(request):
             'cycle_name': r.cycle.name,
             'status': r.status,
             'status_display': r.get_status_display(),
-            'created_at': r.created_at.strftime('%Y-%m-%d %H:%M'),
-            'responded_at': r.responded_at.strftime('%Y-%m-%d %H:%M') if r.responded_at else None,
+            'created_at': r.created_at.isoformat(),
+            'responded_at': r.responded_at.isoformat() if r.responded_at else None,
         }
 
     return JsonResponse({
@@ -242,12 +239,9 @@ def send_request_api_view(request):
     if error_resp:
         return error_resp
 
-    try:
-        body = json.loads(request.body.decode('utf-8'))
-    except Exception:
-        body = request.POST
+    body = parse_json_object(request)
 
-    target_id = body.get('target_student_id') or body.get('student_id')
+    target_id = text_field(body, 'target_student_id', 'student_id')
     if not target_id:
         return JsonResponse({'error': 'Target student ID is required.'}, status=400)
 
@@ -263,7 +257,7 @@ def send_request_api_view(request):
             'request_id': req.id,
         })
     except ValidationError as e:
-        msg = e.message if hasattr(e, 'message') else str(e)
+        msg = error_text(e)
         return JsonResponse({'error': msg}, status=400)
 
 
@@ -274,12 +268,9 @@ def respond_request_api_view(request, pk):
     if error_resp:
         return error_resp
 
-    try:
-        body = json.loads(request.body.decode('utf-8'))
-    except Exception:
-        body = request.POST
+    body = parse_json_object(request)
 
-    action = body.get('action', '').upper()
+    action = text_field(body, 'action').upper()
     if action not in ('ACCEPT', 'REJECT'):
         return JsonResponse({'error': 'Action must be ACCEPT or REJECT.'}, status=400)
 
@@ -291,7 +282,7 @@ def respond_request_api_view(request, pk):
             'status': req.status,
         })
     except ValidationError as e:
-        msg = e.message if hasattr(e, 'message') else str(e)
+        msg = error_text(e)
         return JsonResponse({'error': msg}, status=400)
 
 
@@ -310,7 +301,7 @@ def cancel_request_api_view(request, pk):
             'status': req.status,
         })
     except ValidationError as e:
-        msg = e.message if hasattr(e, 'message') else str(e)
+        msg = error_text(e)
         return JsonResponse({'error': msg}, status=400)
 
 
@@ -347,7 +338,7 @@ def roommate_group_api_view(request):
                     'student_id': m.student.student_id,
                     'full_name': m.student.registry.full_name,
                     'branch': m.student.registry.branch.name if m.student.registry.branch else '',
-                    'joined_at': m.joined_at.strftime('%Y-%m-%d %H:%M'),
+                    'joined_at': m.joined_at.isoformat(),
                 } for m in members
             ],
             'member_count': len(members),

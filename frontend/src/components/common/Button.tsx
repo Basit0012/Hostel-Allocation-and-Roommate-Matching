@@ -1,145 +1,67 @@
 import React from 'react';
+import { Link, type LinkProps } from 'react-router-dom';
+import { cn } from '@/lib/utils';
 
-export type ButtonVariant =
-  | 'primary'
-  | 'filled'
-  | 'secondary'
-  | 'tonal'
-  | 'elevated'
-  | 'outline'
-  | 'danger'
-  | 'destructive'
-  | 'ghost'
-  | 'text';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent';
+export type ButtonSize = 'sm' | 'md';
 
-export type ButtonSize = 'sm' | 'md' | 'lg';
+const VARIANTS: Record<ButtonVariant, string> = {
+  primary: 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover',
+  secondary: 'border-border-strong bg-background text-foreground hover:border-control hover:bg-muted',
+  ghost: 'border-transparent bg-transparent text-foreground hover:bg-muted',
+  danger: 'border-bad-border bg-background text-bad hover:bg-bad-bg',
+  accent:
+    'border-campus-accent bg-campus-accent text-accent-ink hover:border-campus-foreground hover:bg-campus-foreground',
+};
+
+export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className?: string) {
+  return cn(
+    'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border text-center font-semibold',
+    'transition-[background-color,border-color,color,transform] duration-150 active:translate-y-px',
+    'disabled:cursor-not-allowed disabled:opacity-55 disabled:active:translate-y-0',
+    size === 'sm' ? 'px-3.5 text-sm' : 'px-5 text-[0.9375rem]',
+    VARIANTS[variant],
+    className,
+  );
+}
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   isLoading?: boolean;
-  children: React.ReactNode;
 }
 
 export const Button: React.FC<ButtonProps> = ({
-  variant = 'primary',
-  size = 'md',
+  variant,
+  size,
   isLoading = false,
   disabled,
+  type = 'button',
+  className,
   children,
-  className = '',
-  style,
   ...rest
-}) => {
-  const isDisabled = Boolean(disabled || isLoading);
-
-  const sizeStyles: Record<ButtonSize, React.CSSProperties> = {
-    sm: { padding: '8px 14px', fontSize: '0.8125rem', minHeight: '40px', borderRadius: 'var(--radius-md)' },
-    md: { padding: '10px 18px', fontSize: '0.875rem', minHeight: '44px', borderRadius: 'var(--radius-md)' },
-    lg: { padding: '10px 20px', fontSize: '0.9375rem', minHeight: '44px', borderRadius: 'var(--radius-md)' },
-  };
-
-  const variantStyles: Record<ButtonVariant, React.CSSProperties> = {
-    primary: {
-      backgroundColor: 'var(--primary)',
-      color: 'var(--on-primary)',
-      borderColor: 'var(--primary)',
-    },
-    filled: {
-      backgroundColor: 'var(--primary)',
-      color: 'var(--on-primary)',
-      borderColor: 'var(--primary)',
-    },
-    secondary: {
-      backgroundColor: 'var(--paper-surface)',
-      color: 'var(--ink)',
-      borderColor: 'var(--border-strong)',
-    },
-    tonal: {
-      backgroundColor: 'var(--paper-recessed)',
-      color: 'var(--ink)',
-      borderColor: 'var(--border)',
-    },
-    elevated: {
-      backgroundColor: 'var(--paper-surface)',
-      color: 'var(--ink)',
-      borderColor: 'var(--border-strong)',
-    },
-    outline: {
-      backgroundColor: 'var(--paper-surface)',
-      color: 'var(--ink)',
-      borderColor: 'var(--border-strong)',
-    },
-    danger: {
-      backgroundColor: 'var(--danger-bg)',
-      color: 'var(--danger-ink)',
-      borderColor: 'var(--danger-border)',
-    },
-    destructive: {
-      backgroundColor: 'var(--danger-bg)',
-      color: 'var(--danger-ink)',
-      borderColor: 'var(--danger-border)',
-    },
-    ghost: {
-      backgroundColor: 'transparent',
-      color: 'var(--ink-secondary)',
-      borderColor: 'transparent',
-    },
-    text: {
-      backgroundColor: 'transparent',
-      color: 'var(--primary-ink)',
-      borderColor: 'transparent',
-    },
-  };
-
-  const baseStyle: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '0.5rem',
-    fontFamily: 'var(--font-sans)',
-    fontWeight: 600,
-    cursor: isDisabled ? 'not-allowed' : 'pointer',
-    opacity: isDisabled ? 0.58 : 1,
-    textDecoration: 'none',
-    border: '1px solid var(--border)',
-    letterSpacing: '0',
-    whiteSpace: 'nowrap',
-    ...sizeStyles[size],
-    ...variantStyles[variant],
-    ...style,
-  };
-
-  return (
-    <button
-      disabled={isDisabled}
-      style={baseStyle}
-      className={`m3-btn btn ${className}`}
-      {...rest}
-    >
-      {isLoading && (
-        <span
-          style={{
-            width: '0.875rem',
-            height: '0.875rem',
-            border: '2px solid currentColor',
-            borderRightColor: 'transparent',
-            borderRadius: '50%',
-            display: 'inline-block',
-            animation: 'spin 0.6s linear infinite',
-          }}
-        />
-      )}
+}) => (
+  <button
+    type={type}
+    disabled={disabled || isLoading}
+    aria-busy={isLoading || undefined}
+    className={buttonClass(variant, size, className)}
+    {...rest}
+  >
+    {isLoading && (
       <span
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '0.45rem',
-        }}
-      >
-        {children}
-      </span>
-    </button>
-  );
-};
+        aria-hidden="true"
+        className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent"
+      />
+    )}
+    {children}
+  </button>
+);
+
+/** A link that looks like a button. Never nest a Button inside a Link. */
+export const ButtonLink: React.FC<LinkProps & { variant?: ButtonVariant; size?: ButtonSize }> = ({
+  variant,
+  size,
+  className,
+  ...rest
+}) => <Link className={buttonClass(variant, size, className)} {...rest} />;
