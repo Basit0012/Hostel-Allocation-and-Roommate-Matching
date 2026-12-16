@@ -308,7 +308,9 @@ class TestRoommates:
     def test_single_room_cannot_hold_a_group(self, client, world):
         single = world.room(world.room1.floor, '102', 1)
         a, b = world.applied(single), world.applied(single)
-        response = post(client, b, 'roommates_respond_request', {'action': 'ACCEPT'}, pk=self.ask(client, a, b))
+        # Such a request can no longer be sent, but older ones may still be waiting for an answer.
+        pending = RoommateRequest.objects.create(sender=a, receiver=b, cycle=world.cycle)
+        response = post(client, b, 'roommates_respond_request', {'action': 'ACCEPT'}, pk=pending.pk)
         assert response.status_code == 400
         assert RoommateGroup.objects.count() == 0
 
@@ -335,3 +337,235 @@ class TestPublicInputs:
     def test_login_body_shapes(self, client):
         for body in ([1], {'email_or_id': 5, 'password': 5}, {}):
             assert post(client, None, 'auth_login', body).status_code in (400, 401)
+
+
+# --- Bed allotment, gate log, leaving a group, production safety -----------------
+
+STAY = {'start_date': '2026-08-01', 'end_date': '2027-05-31'}
+
+
+def waiting(world, room=None, hostel=None, **kwargs):
+    """A student with a submitted application for one room or hostel."""
+    student = world.student(**kwargs)
+    application = HostelApplication.objects.create(
+        student=student, cycle=world.cycle, status=ApplicationStatus.SUBMITTED)
+    application.choices.create(priority=1, hostel=hostel or room.floor.block.hostel, room=room)
+    return student, application
+
+
+def login_as(client, user):
+    client.force_login(user, backend='django.contrib.auth.backends.ModelBackend')
+    return client
+
+
+def assign(client, application, **body):
+    return client.post(
+        reverse('api:allotment_assign', args=[application.pk]), {**STAY, **body}, content_type='application/json')
+
+
+def make_group(world, room, count):
+    group = RoommateGroup.objects.create(cycle=world.cycle, target_room=room, is_confirmed=True)
+    people = [waiting(world, room) for _ in range(count)]
+    for student, _application in people:
+        RoommateGroupMember.objects.create(group=group, student=student)
+    return group, people
+
+
+def test_admin_allots_a_bed(client):
+    world = World()
+    student, application = waiting(world, world.room1)
+    login_as(client, world.admin)
+    listed = client.get(reverse('api:allotments')).json()
+    assert [a['id'] for a in listed['applications']] == [application.pk]
+    response = assign(client, application)
+    assert response.status_code == 200, response.content
+    application.refresh_from_db()
+    assert application.status == ApplicationStatus.ALLOCATED
+    assert student.allocations.get(is_active=True).bed.room == world.room1
+    assert client.get(reverse('api:allotments')).json()['total'] == 0
+    assert assign(client, application).status_code == 404
+
+
+def test_only_delegated_wardens_allot_and_only_in_their_hostels(client):
+    world = World()
+    student, application = waiting(world, world.room1)
+    login_as(client, world.warden1)
+    assert client.get(reverse('api:allotments')).json()['can_assign'] is False
+    assert assign(client, application).status_code == 403
+
+    WardenAssignment.objects.update(can_approve_allocation=True)
+    login_as(client, world.warden2)
+    assert client.get(reverse('api:allotments')).json()['total'] == 0
+    assert assign(client, application).status_code == 404
+
+    # Second choice is warden 2's hostel, but the free bed is in hostel 1: nothing may be saved.
+    application.choices.create(priority=2, hostel=world.h2)
+    assert assign(client, application).status_code == 400
+    assert not student.allocations.exists()
+    assert world.room1.beds.filter(status=BedStatus.VACANT).count() == 3
+
+    login_as(client, world.warden1)
+    assert assign(client, application).status_code == 200
+
+
+def test_students_and_visitors_cannot_allot(client):
+    world = World()
+    student, application = waiting(world, world.room1)
+    assert assign(client, application).status_code == 401
+    login_as(client, student.user)
+    assert assign(client, application).status_code == 403
+    assert client.get(reverse('api:allotments')).status_code == 403
+
+
+def test_group_is_allotted_together(client):
+    world = World()
+    _group, people = make_group(world, world.room1, 2)
+    login_as(client, world.admin)
+    response = assign(client, people[0][1])
+    assert response.status_code == 200, response.content
+    assert len(response.json()['allotted']) == 2
+    assert {s.allocations.get().bed.room_id for s, _ in people} == {world.room1.pk}
+
+
+def test_group_is_refused_as_a_whole_when_the_room_is_too_full(client):
+    world = World()
+    _group, people = make_group(world, world.room1, 2)
+    world.room1.beds.exclude(bed_identifier='A').update(status=BedStatus.OCCUPIED)
+    login_as(client, world.admin)
+    assert assign(client, people[0][1]).status_code == 400
+    assert not Allocation.objects.exists()
+
+
+def test_ineligible_student_gets_a_reason_not_a_crash(client):
+    world = World()
+    student, application = waiting(world, world.room1)
+    student.registry.enrollment_status = 'SUSPENDED'
+    student.registry.save()
+    login_as(client, world.admin)
+    response = assign(client, application)
+    assert response.status_code == 400
+    assert 'inactive or suspended' in response.json()['error']
+
+
+def test_rooms_under_maintenance_are_not_allotted(client):
+    world = World()
+    _student, application = waiting(world, world.room1)
+    Room.objects.filter(pk=world.room1.pk).update(status='MAINTENANCE')
+    login_as(client, world.admin)
+    assert assign(client, application).json()['allotted'] == []
+    application.refresh_from_db()
+    assert application.status == ApplicationStatus.WAITLISTED
+
+
+@pytest.mark.parametrize('dates', [
+    {'start_date': ''}, {'end_date': 'soon'}, {'end_date': '2026-13-45'}, {'end_date': '2026-08-01'}, {'start_date': 5},
+])
+def test_allotment_dates_are_checked(client, dates):
+    world = World()
+    _student, application = waiting(world, world.room1)
+    login_as(client, world.admin)
+    assert assign(client, application, **dates).status_code == 400
+    assert not Allocation.objects.exists()
+
+
+def test_gate_exit_only_while_the_pass_is_valid(client):
+    world = World()
+    student = world.student(world.room1)
+    now = timezone.now()
+
+    def gate(departs, returns, action='security_exit'):
+        gate_pass = GatePass.objects.create(
+            student=student, destination='Home', reason='x', status='APPROVED',
+            departure_date=now + departs, expected_return_date=now + returns)
+        return gate_pass, client.post(
+            reverse('api:gatepass_action', args=[gate_pass.pk]), {'action': action}, content_type='application/json')
+
+    hour, day = datetime.timedelta(hours=1), datetime.timedelta(days=1)
+    login_as(client, world.warden1)
+    assert gate(2 * day, 3 * day)[1].status_code == 400
+    assert gate(-2 * day, -day)[1].status_code == 400
+    gate_pass, response = gate(-hour, day)
+    assert response.status_code == 200
+    response = client.post(
+        reverse('api:gatepass_action', args=[gate_pass.pk]), {'action': 'security_return'},
+        content_type='application/json')
+    assert response.json()['status'] == 'CLOSED_RETURNED'
+    gate_pass.refresh_from_db()
+    assert gate_pass.actual_exit_time and gate_pass.actual_return_time
+
+
+def test_open_passes_are_never_pushed_off_the_staff_list(client):
+    world = World()
+    student = world.student(world.room1)
+    now = timezone.now()
+    common = dict(student=student, destination='Home', reason='x', departure_date=now, expected_return_date=now)
+    outside = GatePass.objects.create(status='ACTIVE_OUTSIDE', **common)
+    for _ in range(65):
+        GatePass.objects.create(status='CLOSED_RETURNED', **common)
+    login_as(client, world.warden1)
+    ids = [p['id'] for p in client.get(reverse('api:gatepass_list')).json()['gate_passes']]
+    assert outside.pk in ids and len(ids) == 31
+
+
+def leave(client):
+    return client.post(reverse('api:roommates_leave_group'), {}, content_type='application/json')
+
+
+def test_leaving_a_group(client):
+    world = World()
+    group, people = make_group(world, world.room1, 3)
+    login_as(client, people[0][0].user)
+    assert leave(client).status_code == 200
+    group.refresh_from_db()
+    assert group.members.count() == 2 and group.is_confirmed is False
+    assert leave(client).status_code == 400
+
+    login_as(client, people[1][0].user)
+    assert leave(client).status_code == 200
+    assert not RoommateGroup.objects.exists()
+
+
+def test_cannot_leave_a_group_after_getting_a_bed(client):
+    world = World()
+    group, people = make_group(world, world.room1, 2)
+    login_as(client, world.admin)
+    assert assign(client, people[0][1]).status_code == 200
+    login_as(client, people[0][0].user)
+    assert leave(client).status_code == 400
+    assert group.members.count() == 2
+
+
+def test_no_request_for_a_single_room(client):
+    world = World()
+    single = world.room(world.room1.floor, '199', 1)
+    sender, _ = waiting(world, single)
+    receiver, _ = waiting(world, world.room1)
+    login_as(client, sender.user)
+    response = client.post(
+        reverse('api:roommates_send_request'), {'target_student_id': receiver.student_id},
+        content_type='application/json')
+    assert response.status_code == 400 and 'single room' in response.json()['error']
+    assert not RoommateRequest.objects.exists()
+
+
+def test_old_master_passwords_no_longer_work(client, settings):
+    settings.DEBUG = True
+    World()
+    for password in ('Password123!', 'Pass1234!', 'Admin@1234', 'Admin123!'):
+        response = client.post(
+            reverse('api:auth_login'), {'email_or_id': 'admin.t@lpu.in', 'password': password},
+            content_type='application/json')
+        assert response.status_code == 401
+
+
+def test_unlisted_sites_cannot_use_the_api(client):
+    response = client.get(reverse('api:auth_csrf'), HTTP_ORIGIN='https://someone-else.vercel.app')
+    assert 'access-control-allow-origin' not in response.headers
+
+
+def test_demo_password_is_refused_when_not_allowed(settings):
+    from django.core.management import CommandError, call_command
+    settings.DEMO_PASSWORD_ALLOWED = False
+    with pytest.raises(CommandError):
+        call_command('seed_demo_data')
+    assert not User.objects.exists()

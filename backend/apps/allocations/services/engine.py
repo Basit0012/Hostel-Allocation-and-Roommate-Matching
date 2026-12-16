@@ -10,7 +10,7 @@ from django.db import transaction
 from django.contrib.auth import get_user_model
 from django.utils.translation import gettext_lazy as _
 
-from apps.hostels.models import Bed, BedStatus, RoomStatus
+from apps.hostels.models import Bed, BedStatus, HostelStatus, RoomStatus
 from apps.applications.models import HostelApplication, ApplicationStatus
 from apps.allocations.models import Allocation, AllocationHistory
 from apps.roommates.models import RoommateGroup
@@ -20,6 +20,14 @@ from apps.allocations.services.eligibility import (
 )
 
 User = get_user_model()
+
+
+def _free_beds():
+    """Vacant beds, locked, leaving out rooms and hostels that are closed or under maintenance."""
+    return Bed.objects.select_for_update(of=('self',)).filter(
+        status=BedStatus.VACANT,
+        room__floor__block__hostel__status=HostelStatus.ACTIVE,
+    ).exclude(room__status=RoomStatus.MAINTENANCE)
 
 
 def allocate_individual_student(
@@ -40,7 +48,7 @@ def allocate_individual_student(
 
     with transaction.atomic():
         # 1. Eligibility validation
-        is_eligible, reason, _ = validate_student_for_allocation(student, cycle)
+        is_eligible, reason, _application = validate_student_for_allocation(student, cycle)
         if not is_eligible:
             raise ValidationError(_(f"Cannot allocate student {student.student_id}: {reason}"))
 
@@ -53,9 +61,8 @@ def allocate_individual_student(
             # Case A: Student selected a preferred room (Decision 2)
             if choice.room:
                 # Lock and fetch first available vacant bed in this specific room
-                vacant_bed = Bed.objects.select_for_update().filter(
-                    room=choice.room,
-                    status=BedStatus.VACANT
+                vacant_bed = _free_beds().filter(
+                    room=choice.room
                 ).order_by('bed_identifier').first()
 
                 if vacant_bed:
@@ -63,9 +70,8 @@ def allocate_individual_student(
                     break
 
             # Case B: Room was full or no specific room selected -> check hostel for vacant beds
-            hostel_bed = Bed.objects.select_for_update().filter(
-                room__floor__block__hostel=choice.hostel,
-                status=BedStatus.VACANT
+            hostel_bed = _free_beds().filter(
+                room__floor__block__hostel=choice.hostel
             ).order_by('room__floor__floor_number', 'room__room_number', 'bed_identifier').first()
 
             if hostel_bed:
@@ -137,15 +143,14 @@ def allocate_roommate_group(
 
         # 2. Pessimistically lock vacant beds in the agreed target room
         vacant_beds = list(
-            Bed.objects.select_for_update().filter(
-                room=target_room,
-                status=BedStatus.VACANT
+            _free_beds().filter(
+                room=target_room
             ).order_by('bed_identifier')[:required_count]
         )
 
         if len(vacant_beds) < required_count:
             raise ValidationError(_(
-                f"Target Room {target_room.room_number} only has {len(vacant_beds)} locked vacant beds, "
+                f"Target Room {target_room.room_number} only has {len(vacant_beds)} free beds, "
                 f"but {required_count} are required for the group."
             ))
 

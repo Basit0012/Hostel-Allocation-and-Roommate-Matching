@@ -1,9 +1,14 @@
 """
 API Health Check View for Render and Uptime Monitors.
 """
+import logging
+
 from django.db import connection
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
+
+
+logger = logging.getLogger(__name__)
 
 
 @require_GET
@@ -18,11 +23,11 @@ def health_check_view(request):
             row = cursor.fetchone()
             if not row or row[0] != 1:
                 raise RuntimeError("Database probe returned unexpected result.")
-    except Exception as e:
+    except Exception:
+        logger.exception('Health check: database unreachable')
         return JsonResponse({
             'status': 'unhealthy',
             'database': 'unreachable',
-            'error': str(e)
         }, status=503)
 
     return JsonResponse({

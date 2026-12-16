@@ -82,6 +82,12 @@ def send_roommate_request(
     if receiver_group and (receiver_group.is_confirmed or receiver_group.member_count >= receiver_group.target_room.capacity):
         raise ValidationError(_(f"Student {receiver.student_id} is already part of a confirmed or full roommate group."))
 
+    # A single room can never hold a group, so do not let the request be sent at all
+    for student, whose in ((sender, 'Your'), (receiver, f"{receiver.student_id}'s")):
+        room = get_student_selected_room(student, cycle)
+        if room and room.capacity < 2:
+            raise ValidationError(_(f"{whose} chosen room ({room.room_number}) is a single room, so it cannot be shared."))
+
     # Check for existing pending request in either direction
     if RoommateRequest.objects.filter(
         sender=sender, receiver=receiver, cycle=cycle, status=RequestStatus.PENDING
@@ -280,7 +286,10 @@ def leave_roommate_group(group_id: int, student: StudentProfile) -> None:
         raise ValidationError(_("You are not a member of this roommate group."))
 
     with transaction.atomic():
-        group = membership.group
+        # Lock the group so nobody joins or is allotted a bed with it meanwhile
+        group = RoommateGroup.objects.select_for_update().get(pk=group_id)
+        if student.allocations.filter(is_active=True).exists():
+            raise ValidationError(_("You already have a bed, so you cannot leave the group here. Ask the hostel office."))
         membership.delete()
 
         remaining_count = group.members.count()

@@ -176,6 +176,11 @@ Seed the comprehensive demonstration database (populates 14 hostels, blocks, flo
 python manage.py seed_demo_data
 ```
 
+In production the public demo password is refused. Choose your own:
+```bash
+python manage.py seed_demo_data --password "a-strong-password"
+```
+
 #### Demo Credentials Created:
 | Role | Email / ID | Password | Access |
 |---|---|---|---|

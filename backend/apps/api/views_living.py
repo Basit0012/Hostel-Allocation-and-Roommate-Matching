@@ -119,7 +119,10 @@ def gate_pass_api_view(request):
         if student:
             passes = GatePass.objects.filter(student=student).order_by('-created_at')
         else:
-            passes = _gate_passes_visible_to(request.user).order_by('-created_at')[:60]
+            # Every pass that still needs something from staff, then the latest finished ones.
+            visible = _gate_passes_visible_to(request.user).order_by('-created_at')
+            finished = (GatePassStatusChoices.REJECTED, GatePassStatusChoices.CLOSED_RETURNED)
+            passes = [*visible.exclude(status__in=finished), *visible.filter(status__in=finished)[:30]]
 
         data = []
         for p in passes:
@@ -277,6 +280,13 @@ def gate_pass_action_view(request, pk):
                 {'error': f'This pass is already marked "{gate_pass.get_status_display()}", so that action is not available.'},
                 status=400,
             )
+
+        if action == 'security_exit':
+            if timezone.localdate(now) < timezone.localdate(gate_pass.departure_date):
+                starts = timezone.localtime(gate_pass.departure_date).strftime('%d %b %Y')
+                return JsonResponse({'error': f'This pass starts on {starts}.'}, status=400)
+            if now > gate_pass.expected_return_date:
+                return JsonResponse({'error': 'This pass has expired. The resident needs a new one.'}, status=400)
 
         gate_pass.status = target
         if action == 'parent_consent':

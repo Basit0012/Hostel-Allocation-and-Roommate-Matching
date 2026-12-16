@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
+import { allotmentsApi } from '../../api/allotmentsApi';
 import { hostelsApi } from '../../api/hostelsApi';
 import { livingApi } from '../../api/livingApi';
+import type { AllotmentQueue } from '../../types/allotment';
 import type { User } from '../../types/auth';
 import type { HostelSummary } from '../../types/hostel';
 import type { GatePassItem, RMSTicketItem } from '../../types/living';
-import { errorMessage, formatDateTime, formatNumber, plural, shortHostelName } from '@/lib/format';
+import { errorMessage, formatDateTime, formatNumber, shortHostelName } from '@/lib/format';
 import { Badge, type Tone } from '../common/Badge';
 import { Button, buttonClass } from '../common/Button';
 import { Modal } from '../common/Dialog';
 import { EmptyState, ErrorState, Notice, Skeleton } from '../common/Feedback';
 import { Field } from '../common/Field';
 import { Page, PageHeader } from '../layout/Page';
+import { AllotmentDesk } from './AllotmentDesk';
+import { GateDesk } from './GateDesk';
+import type { DeskAct } from './desk';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const AWAITING_DECISION = ['SUBMITTED', 'PENDING_PARENT', 'PENDING_WARDEN'];
@@ -22,25 +27,27 @@ interface DeskData {
   passes: GatePassItem[];
   tickets: RMSTicketItem[];
   hostels: HostelSummary[];
+  allotments: AllotmentQueue;
 }
 
 export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
   const [data, setData] = useState<DeskData | null>(null);
   const [loadError, setLoadError] = useState('');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
-  /** "pass-3" or "ticket-3": the item being updated. */
+  /** "pass-3", "ticket-3" or "application-3": the item being updated. */
   const [busy, setBusy] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<GatePassItem | null>(null);
 
   const load = useCallback(async () => {
     setLoadError('');
     try {
-      const [passes, tickets, hostels] = await Promise.all([
+      const [passes, tickets, hostels, allotments] = await Promise.all([
         livingApi.getGatePasses(),
         livingApi.getRMSTickets(),
         hostelsApi.getHostels(),
+        allotmentsApi.getQueue(),
       ]);
-      setData({ passes: passes.gate_passes, tickets: tickets.tickets, hostels: hostels.hostels });
+      setData({ passes: passes.gate_passes, tickets: tickets.tickets, hostels: hostels.hostels, allotments });
     } catch (err) {
       setLoadError(errorMessage(err, 'The desk could not be loaded.'));
     }
@@ -50,11 +57,11 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
     void load();
   }, [load]);
 
-  const act = async (key: string, action: () => Promise<unknown>, done: string) => {
+  const act: DeskAct = async (key, action) => {
     setBusy(key);
     setFeedback(null);
     try {
-      await action();
+      const done = await action();
       setFeedback({ tone: 'success', text: done });
       await load();
     } catch (err) {
@@ -71,7 +78,6 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 
   const pending = (data?.passes ?? []).filter((p) => AWAITING_DECISION.includes(p.status));
-  const outside = (data?.passes ?? []).filter((p) => ['ACTIVE_OUTSIDE', 'OVERDUE'].includes(p.status)).length;
   const openTickets = (data?.tickets ?? [])
     .filter((t) => t.status !== 'RESOLVED' && t.status !== 'CLOSED')
     .sort((a, b) => a.sla_deadline.localeCompare(b.sla_deadline));
@@ -82,7 +88,7 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
         title={isAdmin ? 'Hostel office' : 'Warden desk'}
         description={
           isAdmin
-            ? 'Gate passes, maintenance and vacancies for every hostel.'
+            ? 'Allotments, gate passes, maintenance and vacancies for every hostel.'
             : `Gate passes, maintenance and vacancies for ${hostels.map((h) => h.code).join(', ') || 'your hostels'}.`
         }
         actions={
@@ -111,7 +117,7 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
               <h2 id="queue-heading" className="text-lg font-semibold">
                 Gate passes to decide ({pending.length})
               </h2>
-              <p className="mb-3 text-sm text-muted-foreground">{plural(outside, 'resident')} outside campus now</p>
+              <p className="mb-3 text-sm text-muted-foreground">Newest first</p>
               {pending.length === 0 ? (
                 <EmptyState title="Nothing to decide">New requests from residents appear here.</EmptyState>
               ) : (
@@ -143,11 +149,10 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
                           disabled={busy !== null}
                           aria-label={`Approve the gate pass for ${pass.student_name} to ${pass.destination}`}
                           onClick={() =>
-                            act(
-                              `pass-${pass.id}`,
-                              () => livingApi.gatePassAction(pass.id, 'warden_approve'),
-                              `Gate pass approved for ${pass.student_name}.`,
-                            )
+                            act(`pass-${pass.id}`, async () => {
+                              await livingApi.gatePassAction(pass.id, 'warden_approve');
+                              return `Gate pass approved for ${pass.student_name}.`;
+                            })
                           }
                         >
                           Approve
@@ -168,6 +173,10 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
                 </ul>
               )}
             </section>
+
+            <GateDesk passes={data.passes} busy={busy} act={act} />
+
+            {data.allotments.can_assign && <AllotmentDesk queue={data.allotments} busy={busy} act={act} />}
 
             <section aria-labelledby="tickets-heading" className="panel p-4 sm:p-5">
               <h2 id="tickets-heading" className="text-lg font-semibold">
@@ -201,11 +210,10 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
                           disabled={busy !== null}
                           aria-label={`Mark ${ticket.ticket_number} as resolved`}
                           onClick={() =>
-                            act(
-                              `ticket-${ticket.id}`,
-                              () => livingApi.updateRMSTicketStatus(ticket.id, 'RESOLVED', 'Resolved by hostel staff.'),
-                              `${ticket.ticket_number} marked as resolved.`,
-                            )
+                            act(`ticket-${ticket.id}`, async () => {
+                              await livingApi.updateRMSTicketStatus(ticket.id, 'RESOLVED', 'Resolved by hostel staff.');
+                              return `${ticket.ticket_number} marked as resolved.`;
+                            })
                           }
                         >
                           Mark resolved
@@ -221,12 +229,10 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
                             disabled={busy !== null}
                             aria-label={`Mark ${ticket.ticket_number} as in progress`}
                             onClick={() =>
-                              act(
-                                `ticket-${ticket.id}`,
-                                () =>
-                                  livingApi.updateRMSTicketStatus(ticket.id, 'IN_PROGRESS', 'Work started by hostel staff.'),
-                                `${ticket.ticket_number} marked as in progress.`,
-                              )
+                              act(`ticket-${ticket.id}`, async () => {
+                                await livingApi.updateRMSTicketStatus(ticket.id, 'IN_PROGRESS', 'Work started by hostel staff.');
+                                return `${ticket.ticket_number} marked as in progress.`;
+                              })
                             }
                           >
                             Start work
@@ -264,11 +270,10 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
             const pass = rejecting;
             setRejecting(null);
             if (pass) {
-              void act(
-                `pass-${pass.id}`,
-                () => livingApi.gatePassAction(pass.id, 'warden_reject', reason),
-                `Gate pass rejected for ${pass.student_name}.`,
-              );
+              void act(`pass-${pass.id}`, async () => {
+                await livingApi.gatePassAction(pass.id, 'warden_reject', reason);
+                return `Gate pass rejected for ${pass.student_name}.`;
+              });
             }
           }}
         />

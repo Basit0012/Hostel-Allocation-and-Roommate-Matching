@@ -20,7 +20,7 @@ DEBUG = os.getenv('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
 _allowed_hosts_raw = os.getenv('ALLOWED_HOSTS') or os.getenv('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost')
 ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_raw.split(',') if h.strip()]
 
-# CORS Configuration (enables decoupled React frontend on Vercel)
+# CORS Configuration. List exact origins only: these sites can act with a signed-in user's session.
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
@@ -30,16 +30,16 @@ CORS_ALLOWED_ORIGINS = [
     ).split(',')
     if origin.strip()
 ]
-CORS_ALLOWED_ORIGIN_REGEXES = [
-    r'^https:\/\/.*\.vercel\.app$',
-]
 
-# CSRF Trusted Origins (enables Vite development server and Vercel production origin)
+# The well-known demo password may be seeded (switched off in production)
+DEMO_PASSWORD_ALLOWED = True
+
+# CSRF Trusted Origins (exact origins; production adds FRONTEND_URL)
 CSRF_TRUSTED_ORIGINS = [
     orig.strip()
     for orig in os.getenv(
         'CSRF_TRUSTED_ORIGINS',
-        'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000,https://*.vercel.app'
+        'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000'
     ).split(',')
     if orig.strip()
 ]

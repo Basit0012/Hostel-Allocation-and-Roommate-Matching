@@ -7,6 +7,8 @@ import { Field, PasswordField } from '../components/common/Field';
 import { AuthLayout } from '../components/layout/AuthLayout';
 import { errorMessage } from '@/lib/format';
 
+/** Off on a published site, unless it is built with VITE_SHOW_DEMO_ACCOUNTS=true. */
+const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === 'true';
 const DEMO_PASSWORD = 'Password123!';
 const DEMO_ACCOUNTS = [
   { label: 'Student', id: '12400001' },
@@ -91,28 +93,30 @@ export const LoginPage: React.FC = () => {
         </Button>
       </form>
 
-      <section aria-labelledby="demo-heading" className="mt-8 border-t border-border pt-5">
-        <h2 id="demo-heading" className="text-sm font-semibold">
-          Demo accounts
-        </h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">Fills in the form. The demo password is {DEMO_PASSWORD}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {DEMO_ACCOUNTS.map((account) => (
-            <Button
-              key={account.id}
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setIdentifier(account.id);
-                setPassword(DEMO_PASSWORD);
-                setError('');
-              }}
-            >
-              {account.label}
-            </Button>
-          ))}
-        </div>
-      </section>
+      {SHOW_DEMO && (
+        <section aria-labelledby="demo-heading" className="mt-8 border-t border-border pt-5">
+          <h2 id="demo-heading" className="text-sm font-semibold">
+            Demo accounts
+          </h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">Fills in the form. The demo password is {DEMO_PASSWORD}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {DEMO_ACCOUNTS.map((account) => (
+              <Button
+                key={account.id}
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setIdentifier(account.id);
+                  setPassword(DEMO_PASSWORD);
+                  setError('');
+                }}
+              >
+                {account.label}
+              </Button>
+            ))}
+          </div>
+        </section>
+      )}
     </AuthLayout>
   );
 };

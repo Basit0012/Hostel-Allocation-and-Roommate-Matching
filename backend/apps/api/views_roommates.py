@@ -21,6 +21,7 @@ from apps.roommates.services.requests import (
     send_roommate_request,
     respond_to_roommate_request,
     cancel_roommate_request,
+    leave_roommate_group,
     get_student_active_group,
     get_student_selected_room,
 )
@@ -345,3 +346,21 @@ def roommate_group_api_view(request):
             'capacity': room.capacity,
         }
     })
+
+
+@require_POST
+def leave_group_api_view(request):
+    """Takes the student out of their roommate group for the active cycle."""
+    student, error_resp = _require_student(request)
+    if error_resp:
+        return error_resp
+
+    cycle = AccommodationCycle.objects.filter(is_active=True).first()
+    group = get_student_active_group(student, cycle) if cycle else None
+    if not group:
+        return JsonResponse({'error': 'You are not in a roommate group.'}, status=400)
+    try:
+        leave_roommate_group(group.pk, student)
+    except ValidationError as e:
+        return JsonResponse({'error': error_text(e)}, status=400)
+    return JsonResponse({'success': True, 'message': 'You left the roommate group.'})

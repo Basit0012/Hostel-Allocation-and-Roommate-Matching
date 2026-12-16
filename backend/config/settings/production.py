@@ -12,6 +12,17 @@ SECRET_KEY = os.getenv('SECRET_KEY') or os.getenv('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY environment variable must be set in production!")
 
+# Without this, a missing DATABASE_URL would silently store everything in a file that the host deletes on each deploy
+if DATABASES['default']['ENGINE'].endswith('sqlite3'):  # noqa: F405
+    raise ValueError("DATABASE_URL must be set to a PostgreSQL database in production!")
+
+# The demo password is printed in the public README
+DEMO_PASSWORD_ALLOWED = False
+
+# Local development addresses have no place in production
+CORS_ALLOWED_ORIGINS = [o for o in CORS_ALLOWED_ORIGINS if not o.startswith('http://')]  # noqa: F405
+CSRF_TRUSTED_ORIGINS = [o for o in CSRF_TRUSTED_ORIGINS if not o.startswith('http://')]  # noqa: F405
+
 # Host Configuration (Railway, Render, & Custom Hosts)
 RENDER_HOSTNAME = os.getenv('RENDER_EXTERNAL_HOSTNAME')
 if RENDER_HOSTNAME:
@@ -33,12 +44,6 @@ if os.getenv('RAILWAY_ENVIRONMENT') or os.getenv('RAILWAY_SERVICE_ID') or RAILWA
     for railway_host in ('.up.railway.app', 'healthcheck.railway.app'):
         if railway_host not in ALLOWED_HOSTS:
             ALLOWED_HOSTS.append(railway_host)
-    if 'https://*.up.railway.app' not in CSRF_TRUSTED_ORIGINS:
-        CSRF_TRUSTED_ORIGINS.append('https://*.up.railway.app')
-
-# Ensure Vercel production and preview deployment URLs match CORS_ALLOWED_ORIGIN_REGEXES
-if 'https://*.vercel.app' not in CSRF_TRUSTED_ORIGINS:
-    CSRF_TRUSTED_ORIGINS.append('https://*.vercel.app')
 
 for env_var in ('ALLOWED_HOSTS', 'DJANGO_ALLOWED_HOSTS'):
     for host in os.getenv(env_var, '').split(','):
@@ -46,7 +51,7 @@ for env_var in ('ALLOWED_HOSTS', 'DJANGO_ALLOWED_HOSTS'):
         if host and host not in ALLOWED_HOSTS:
             ALLOWED_HOSTS.append(host)
 
-# Frontend Integration (Vercel)
+# Frontend Integration. FRONTEND_URL is the exact site address, e.g. https://my-hostel.vercel.app
 FRONTEND_URL = os.getenv('FRONTEND_URL', '').strip().rstrip('/')
 if FRONTEND_URL:
     if FRONTEND_URL not in CORS_ALLOWED_ORIGINS:

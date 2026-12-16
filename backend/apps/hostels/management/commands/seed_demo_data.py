@@ -4,8 +4,9 @@ Generates universities, degree programs, student registry, user accounts,
 hostel buildings, rooms, beds, roommate preferences, applications, and allocations.
 """
 import datetime
+from django.conf import settings
 from django.db import transaction
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
@@ -30,11 +31,20 @@ from apps.notifications.models import Notification, NotificationType
 
 User = get_user_model()
 
+DEMO_PASSWORD = 'Password123!'
+
 
 class Command(BaseCommand):
     help = 'Seeds database with comprehensive university hostel demo data.'
 
+    def add_arguments(self, parser):
+        parser.add_argument('--password', help='Password for the new demo accounts. Required in production.')
+
     def handle(self, *args, **options):
+        password = options['password'] or DEMO_PASSWORD
+        if password == DEMO_PASSWORD and not settings.DEMO_PASSWORD_ALLOWED:
+            raise CommandError('The demo password is public. Choose your own with --password "...".')
+
         self.stdout.write(self.style.NOTICE("Seeding comprehensive demo data for Hostel Allocation System..."))
 
         # 1. Academics
@@ -263,7 +273,7 @@ class Command(BaseCommand):
             }
         )
         if created:
-            admin_user.set_password('Password123!')
+            admin_user.set_password(password)
             admin_user.save()
 
         warden_boys, created = User.objects.get_or_create(
@@ -274,7 +284,7 @@ class Command(BaseCommand):
             }
         )
         if created:
-            warden_boys.set_password('Password123!')
+            warden_boys.set_password(password)
             warden_boys.save()
 
         for bh in boys_hostel_objects:
@@ -292,7 +302,7 @@ class Command(BaseCommand):
             }
         )
         if created:
-            warden_girls.set_password('Password123!')
+            warden_girls.set_password(password)
             warden_girls.save()
 
         for gh in girls_hostel_objects:
@@ -397,7 +407,7 @@ class Command(BaseCommand):
                 }
             )
             if u_created:
-                u.set_password('Password123!')
+                u.set_password(password)
                 u.save()
 
             prof, _ = StudentProfile.objects.get_or_create(
@@ -496,7 +506,7 @@ class Command(BaseCommand):
             )
 
         self.stdout.write(self.style.SUCCESS(f"Demo data successfully seeded! Generated {Hostel.objects.count()} hostels, {Room.objects.count()} rooms, {Bed.objects.count()} beds."))
-        self.stdout.write(self.style.SUCCESS("Available login accounts (Password: Password123!):"))
+        self.stdout.write(self.style.SUCCESS("Available login accounts" + (f" (Password: {DEMO_PASSWORD}):" if password == DEMO_PASSWORD else " (new ones use your password):")))
         self.stdout.write("  Admin:   admin@lpu.in")
         self.stdout.write("  Warden:  warden.boys@lpu.in, warden.girls@lpu.in")
         self.stdout.write("  Student: arjun.sharma@lpu.in (ID: 12400001)")

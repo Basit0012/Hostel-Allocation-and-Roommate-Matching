@@ -9,6 +9,7 @@ import type {
 } from '../types/roommate';
 import { Badge, StatusBadge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
+import { Modal } from '../components/common/Dialog';
 import { EmptyState, ErrorState, Notice, Skeleton } from '../components/common/Feedback';
 import { Field } from '../components/common/Field';
 import { CandidateCard } from '../components/roommate/CandidateCard';
@@ -31,7 +32,7 @@ type Lookup = { query: string; result: CandidateMatch | null };
 const GRID = 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3';
 
 export const RoommatesPage: React.FC = () => {
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [tab, setTab] = useState<TabId>('DISCOVER');
   const [data, setData] = useState<RoommateData | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -277,7 +278,12 @@ export const RoommatesPage: React.FC = () => {
 
     if (tab === 'GROUP') {
       return group ? (
-        <GroupPanel group={group} />
+        <GroupPanel
+          group={group}
+          canLeave={!user?.student?.active_allocation}
+          isLeaving={busy === 'leave'}
+          onLeave={() => act('leave', roommatesApi.leaveGroup, 'You left the group.')}
+        />
       ) : (
         <EmptyState
           title="You are not in a group yet"
@@ -377,37 +383,87 @@ const RequestList: React.FC<RequestListProps> = ({ title, empty, requests, rende
   </section>
 );
 
-const GroupPanel: React.FC<{ group: RoommateGroupData }> = ({ group }) => (
-  <section aria-labelledby="group-heading" className="panel max-w-2xl p-5 sm:p-7">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 id="group-heading" className="text-lg font-semibold">
-          Room {group.target_room.room_number}, {group.target_room.hostel_name}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {group.member_count} of {group.capacity} places filled
-        </p>
+interface GroupPanelProps {
+  group: RoommateGroupData;
+  canLeave: boolean;
+  isLeaving: boolean;
+  onLeave: () => void;
+}
+
+const GroupPanel: React.FC<GroupPanelProps> = ({ group, canLeave, isLeaving, onLeave }) => {
+  const [isAsking, setIsAsking] = useState(false);
+  return (
+    <section aria-labelledby="group-heading" className="panel max-w-2xl p-5 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="group-heading" className="text-lg font-semibold">
+            Room {group.target_room.room_number}, {group.target_room.hostel_name}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {group.member_count} of {group.capacity} places filled
+          </p>
+        </div>
+        <Badge tone={group.is_confirmed ? 'success' : 'warning'}>
+          {group.is_confirmed ? 'Group complete' : 'Looking for members'}
+        </Badge>
       </div>
-      <Badge tone={group.is_confirmed ? 'success' : 'warning'}>
-        {group.is_confirmed ? 'Group complete' : 'Looking for members'}
-      </Badge>
-    </div>
-    <ul className="mt-5 divide-y divide-border border-y border-border">
-      {group.members.map((member) => (
-        <li key={member.student_id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
-          <div>
-            <p className="font-medium">{member.full_name}</p>
-            <p className="text-sm text-muted-foreground">
-              {member.student_id}
-              {member.branch && `, ${member.branch}`}
-            </p>
-          </div>
-          <p className="text-sm text-muted-foreground">Joined {formatDate(member.joined_at)}</p>
-        </li>
-      ))}
-    </ul>
-    <p className="mt-4 text-sm text-muted-foreground">
-      A group does not hold the room. The hostel office still assigns the beds.
-    </p>
-  </section>
-);
+      <ul className="mt-5 divide-y divide-border border-y border-border">
+        {group.members.map((member) => (
+          <li key={member.student_id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
+            <div>
+              <p className="font-medium">{member.full_name}</p>
+              <p className="text-sm text-muted-foreground">
+                {member.student_id}
+                {member.branch && `, ${member.branch}`}
+              </p>
+            </div>
+            <p className="text-sm text-muted-foreground">Joined {formatDate(member.joined_at)}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 text-sm text-muted-foreground">
+        {canLeave
+          ? 'A group does not hold the room. The hostel office still assigns the beds.'
+          : 'Your bed is allotted. To change roommates, ask the hostel office.'}
+      </p>
+      {canLeave && (
+        <Button
+          variant="danger"
+          size="sm"
+          className="mt-4"
+          aria-haspopup="dialog"
+          isLoading={isLeaving}
+          onClick={() => setIsAsking(true)}
+        >
+          Leave the group
+        </Button>
+      )}
+      <Modal
+        isOpen={isAsking}
+        onClose={() => setIsAsking(false)}
+        title="Leave this group?"
+        description={`Room ${group.target_room.room_number}, ${group.target_room.hostel_name}`}
+      >
+        <p>
+          {group.member_count <= 2
+            ? 'The group closes, because only one person would be left. Your application does not change.'
+            : 'The others stay in the group and can ask someone else. Your application does not change.'}
+        </p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <Button
+            variant="danger"
+            onClick={() => {
+              setIsAsking(false);
+              onLeave();
+            }}
+          >
+            Leave the group
+          </Button>
+          <Button variant="secondary" onClick={() => setIsAsking(false)}>
+            Stay
+          </Button>
+        </div>
+      </Modal>
+    </section>
+  );
+};

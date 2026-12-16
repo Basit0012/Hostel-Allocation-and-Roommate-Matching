@@ -68,5 +68,8 @@ export const roommatesApi = {
       }
     ),
 
+  leaveGroup: () =>
+    apiClient<{ success: boolean; message: string }>('/api/roommates/group/leave/', { method: 'POST' }),
+
   getGroup: () => apiClient<{ group: RoommateGroupData | null }>('/api/roommates/group/'),
 };
