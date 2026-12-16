@@ -55,9 +55,9 @@ export const GatePassWidget: React.FC<{ canRequest: boolean }> = ({ canRequest }
   const visible = showAll ? passes : passes?.slice(0, COLLAPSED);
 
   return (
-    <section aria-labelledby="gate-pass-heading" className="panel p-4 sm:p-5">
+    <section aria-labelledby="gate-pass-heading" className="panel p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 id="gate-pass-heading" className="text-lg font-semibold">
+        <h2 id="gate-pass-heading" className="text-2xl">
           Gate passes
         </h2>
         {canRequest && (

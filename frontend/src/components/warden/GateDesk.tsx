@@ -36,8 +36,8 @@ export const GateDesk: React.FC<GateDeskProps> = ({ passes, busy, act }) => {
   );
 
   return (
-    <section aria-labelledby="gate-heading" className="panel p-4 sm:p-5">
-      <h2 id="gate-heading" className="text-lg font-semibold">
+    <section aria-labelledby="gate-heading" className="panel p-4 sm:p-6">
+      <h2 id="gate-heading" className="text-2xl">
         At the gate ({outside.length + leaving.length})
       </h2>
       <p className="mb-3 text-sm text-muted-foreground">

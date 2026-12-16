@@ -7,19 +7,19 @@ export type ButtonSize = 'sm' | 'md';
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover',
-  secondary: 'border-border-strong bg-background text-foreground hover:border-control hover:bg-muted',
+  secondary: 'border-foreground bg-background text-foreground hover:bg-foreground hover:text-background',
   ghost: 'border-transparent bg-transparent text-foreground hover:bg-muted',
   danger: 'border-bad-border bg-background text-bad hover:bg-bad-bg',
   accent:
-    'border-campus-accent bg-campus-accent text-accent-ink hover:border-campus-foreground hover:bg-campus-foreground',
+    'border-campus-accent bg-campus-accent text-accent-ink hover:border-white hover:bg-white',
 };
 
 export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className?: string) {
   return cn(
-    'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border text-center font-semibold',
+    'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border-2 text-center font-bold',
     'transition-[background-color,border-color,color,transform] duration-150 active:translate-y-px',
     'disabled:cursor-not-allowed disabled:opacity-55 disabled:active:translate-y-0',
-    size === 'sm' ? 'px-3.5 text-sm' : 'px-5 text-[0.9375rem]',
+    size === 'sm' ? 'px-4 text-[0.9375rem]' : 'px-6 text-base',
     VARIANTS[variant],
     className,
   );

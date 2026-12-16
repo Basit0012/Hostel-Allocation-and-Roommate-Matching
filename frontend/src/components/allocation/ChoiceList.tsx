@@ -7,12 +7,12 @@ export const ChoiceList: React.FC<{ choices: ApplicationChoiceItem[] }> = ({ cho
   <ol className="divide-y divide-border rounded-lg border border-border bg-background">
     {choices.map((choice) => (
       <li key={choice.id} className="flex items-center gap-3.5 px-4 py-3">
-        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-accent-text tabular-nums">
+        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-md bg-campus-accent text-2xl leading-none font-extrabold text-accent-ink">
           <span className="sr-only">Choice </span>
           {choice.priority}
         </span>
         <div className="min-w-0">
-          <p className="font-semibold">
+          <p className="text-lg leading-tight font-bold">
             {choice.hostel_code}
             {choice.room ? `, room ${choice.room.room_number}` : ', any available room'}
           </p>

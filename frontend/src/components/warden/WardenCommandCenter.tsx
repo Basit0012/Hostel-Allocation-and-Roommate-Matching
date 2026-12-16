@@ -9,6 +9,7 @@ import type { User } from '../../types/auth';
 import type { HostelSummary } from '../../types/hostel';
 import type { GatePassItem, RMSTicketItem } from '../../types/living';
 import { errorMessage, formatDateTime, formatNumber, shortHostelName } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { Badge, type Tone } from '../common/Badge';
 import { Button, buttonClass } from '../common/Button';
 import { Modal } from '../common/Dialog';
@@ -82,6 +83,15 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
     .filter((t) => t.status !== 'RESOLVED' && t.status !== 'CLOSED')
     .sort((a, b) => a.sla_deadline.localeCompare(b.sla_deadline));
 
+  const jumps = [
+    { id: 'queue-heading', label: 'Gate passes to decide', count: pending.length },
+    ...(data?.allotments.can_assign
+      ? [{ id: 'allotment-heading', label: 'Waiting for a bed', count: data.allotments.total }]
+      : []),
+    { id: 'tickets-heading', label: 'Open maintenance', count: openTickets.length },
+    { id: 'vacancy-heading', label: 'Vacant beds', count: hostels.reduce((sum, h) => sum + h.vacant_beds, 0) },
+  ];
+
   return (
     <Page title={isAdmin ? 'Hostel office' : 'Warden desk'} ready={Boolean(data)}>
       <PageHeader
@@ -112,9 +122,27 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
         <Skeleton label="Loading the desk" rows={4} rowClassName="h-48" className="grid gap-5 lg:grid-cols-2" />
       ) : (
         <>
+          <nav data-enter aria-label="On this page" className="mb-6">
+            <ul className="flex flex-wrap gap-2.5">
+              {jumps.map((jump) => (
+                <li key={jump.id} className="grow basis-40">
+                  <a
+                    href={`#${jump.id}`}
+                    className="flex min-h-16 items-center justify-between gap-3 rounded-lg bg-campus px-4 py-2 text-campus-foreground transition-colors hover:bg-campus-raised"
+                  >
+                    <span className="leading-tight font-semibold">{jump.label}</span>
+                    <span className={cn('sign-type text-4xl', jump.count > 0 ? 'text-campus-accent' : 'text-campus-muted')}>
+                      {formatNumber(jump.count)}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
           <div data-enter className="grid items-start gap-5 lg:grid-cols-2">
-            <section aria-labelledby="queue-heading" className="panel p-4 sm:p-5">
-              <h2 id="queue-heading" className="text-lg font-semibold">
+            <section aria-labelledby="queue-heading" className="panel p-4 sm:p-6">
+              <h2 id="queue-heading" className="text-2xl">
                 Gate passes to decide ({pending.length})
               </h2>
               <p className="mb-3 text-sm text-muted-foreground">Newest first</p>
@@ -178,8 +206,8 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
 
             {data.allotments.can_assign && <AllotmentDesk queue={data.allotments} busy={busy} act={act} />}
 
-            <section aria-labelledby="tickets-heading" className="panel p-4 sm:p-5">
-              <h2 id="tickets-heading" className="text-lg font-semibold">
+            <section aria-labelledby="tickets-heading" className="panel p-4 sm:p-6">
+              <h2 id="tickets-heading" className="text-2xl">
                 Open maintenance ({openTickets.length})
               </h2>
               <p className="mb-3 text-sm text-muted-foreground">Earliest target time first</p>
@@ -247,7 +275,7 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
           </div>
 
           <section data-enter aria-labelledby="vacancy-heading" className="mt-10">
-            <h2 id="vacancy-heading" className="mb-3 text-lg font-semibold">
+            <h2 id="vacancy-heading" className="mb-4 text-2xl">
               Vacancies
             </h2>
             {hostels.length === 0 ? (

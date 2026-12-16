@@ -12,5 +12,10 @@ python manage.py collectstatic --noinput
 echo "=== [3/3] Running database migrations ==="
 python manage.py migrate --noinput
 
+if [ -n "$DEMO_ACCOUNTS_PASSWORD" ]; then
+    echo "=== Adding demonstration data if the database is empty ==="
+    python manage.py seed_demo_data --if-empty --password "$DEMO_ACCOUNTS_PASSWORD"
+fi
+
 echo "=== Render build completed successfully ==="
 

@@ -20,7 +20,7 @@ export const CardSplitAccordion: FC<CardSplitAccordionProps> = ({ items, default
   const groupId = useId();
 
   return (
-    <ul className={cn('divide-y divide-border border-y border-border', className)}>
+    <ul className={cn('divide-y divide-border border-y-2 border-y-foreground', className)}>
       {items.map((item) => {
         const isOpen = openId === item.id;
         return (
@@ -31,7 +31,7 @@ export const CardSplitAccordion: FC<CardSplitAccordionProps> = ({ items, default
                 aria-expanded={isOpen}
                 aria-controls={`${groupId}-${item.id}`}
                 onClick={() => setOpenId(isOpen ? null : item.id)}
-                className="flex min-h-12 w-full items-center justify-between gap-3 py-3 text-left font-semibold transition-colors hover:text-accent-text"
+                className="flex min-h-14 w-full items-center justify-between gap-3 py-3.5 text-left text-lg font-bold transition-colors hover:text-accent-text"
               >
                 {item.title}
                 <ChevronDown
@@ -49,7 +49,7 @@ export const CardSplitAccordion: FC<CardSplitAccordionProps> = ({ items, default
               className="overflow-hidden"
               inert={!isOpen}
             >
-              <div className="pb-4 text-sm text-muted-foreground">{item.content}</div>
+              <div className="max-w-[65ch] pb-5 text-muted-foreground">{item.content}</div>
             </motion.div>
           </li>
         );

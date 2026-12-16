@@ -98,7 +98,7 @@ export const ArchitecturalFloorPlan: React.FC<ArchitecturalFloorPlanProps> = ({
           Try another floor, or clear the filters.
         </EmptyState>
       ) : (
-        <div className="overflow-hidden rounded-lg border-2 border-foreground/70 bg-background">
+        <div className="overflow-hidden rounded-md border-[6px] border-foreground bg-background">
           {renderWing(0, 'bottom')}
           <div className="flex min-h-12 items-center justify-center gap-4 border-y border-foreground/55 bg-muted px-4 text-sm text-muted-foreground">
             Corridor
@@ -129,7 +129,7 @@ export const ArchitecturalFloorPlan: React.FC<ArchitecturalFloorPlanProps> = ({
 const BedGlyph: React.FC<{ status: BedDetail['status'] }> = ({ status }) => {
   const isVacant = status === 'VACANT';
   return (
-    <svg viewBox="0 0 16 24" className="h-6 w-4 shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 16 24" className="h-9 w-6 shrink-0" aria-hidden="true">
       <rect
         x="1"
         y="1"
@@ -137,10 +137,10 @@ const BedGlyph: React.FC<{ status: BedDetail['status'] }> = ({ status }) => {
         height="22"
         rx="2"
         strokeWidth="1.5"
-        className={isVacant ? 'fill-accent-soft stroke-accent-text' : 'fill-muted stroke-control'}
+        className={isVacant ? 'fill-campus-accent stroke-[#0D0D10]' : 'fill-muted stroke-control'}
       />
       {isVacant ? (
-        <rect x="4" y="3.500" width="8" height="5" rx="1.500" className="fill-accent-text" />
+        <rect x="4" y="3.500" width="8" height="5" rx="1.500" className="fill-white" />
       ) : (
         <path d="M4 7l8 10M12 7L4 17" strokeWidth="1.500" className="stroke-control" />
       )}
@@ -176,15 +176,15 @@ const RoomCell: React.FC<RoomCellProps> = ({ room, dimmed, door, onSelect }) => 
       className={cn('absolute left-4 h-1.5 w-7 bg-accent-brand', door === 'bottom' ? 'bottom-0' : 'top-0')}
     />
     <span className="flex items-baseline justify-between gap-2">
-      <span className="font-mono text-lg font-semibold">{room.room_number}</span>
-      <span className="text-[0.8125rem] text-muted-foreground">{room.is_air_conditioned ? 'AC' : 'Cooler'}</span>
+      <span className="text-2xl leading-none font-bold">{room.room_number}</span>
+      <span className="text-sm text-muted-foreground">{room.is_air_conditioned ? 'AC' : 'Cooler'}</span>
     </span>
     <span className="flex flex-wrap gap-1.5">
       {room.beds.map((bed) => (
         <BedGlyph key={bed.id} status={bed.status} />
       ))}
     </span>
-    <span className="mt-auto text-[0.8125rem] font-medium">
+    <span className="mt-auto text-sm font-medium">
       {room.vacant_beds_count > 0 ? `${room.vacant_beds_count} of ${room.capacity} vacant` : 'Full'}
     </span>
   </button>

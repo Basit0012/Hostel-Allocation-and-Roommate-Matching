@@ -25,7 +25,7 @@ export const Badge: React.FC<BadgeProps> = ({ tone = 'neutral', icon, className,
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[0.8125rem] font-medium whitespace-nowrap',
+        'inline-flex shrink-0 items-center gap-1.5 rounded-sm border px-2 py-0.5 text-sm font-semibold whitespace-nowrap',
         TONES[tone].className,
         className,
       )}

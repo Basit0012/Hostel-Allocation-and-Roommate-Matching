@@ -111,8 +111,8 @@ const ScaleQuestion: React.FC<ScaleQuestionProps> = ({ label, weight, low, high,
               'relative inline-flex min-h-11 items-center justify-center rounded-md border text-sm font-semibold transition-colors',
               'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
               step === value
-                ? 'border-accent-text bg-accent-soft text-accent-text'
-                : 'border-border-strong bg-background hover:border-control',
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-control bg-background hover:border-foreground',
             )}
           >
             <input

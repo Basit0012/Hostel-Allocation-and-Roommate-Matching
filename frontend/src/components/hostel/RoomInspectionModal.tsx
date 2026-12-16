@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { formatNumber, formatRupees, plural } from '@/lib/format';
 import { ButtonLink } from '../common/Button';
 import { Modal } from '../common/Dialog';
-import { BedIndicator } from './BedIndicator';
+import { RoomPlan } from './RoomPlan';
 
 interface RoomInspectionModalProps {
   room: FloorRoomDetail | null;
@@ -70,13 +70,13 @@ export const RoomInspectionModal: React.FC<RoomInspectionModalProps> = ({
         )
       }
     >
-      <h3 className="mb-2 text-sm font-medium">
+      <h3 className="mb-3 text-lg">
         {room.vacant_beds_count > 0
           ? `${room.vacant_beds_count} of ${plural(room.capacity, 'bed')} vacant`
           : 'No vacant beds'}
       </h3>
-      <BedIndicator beds={room.beds} />
-      <dl className="mt-5 divide-y divide-border border-t border-border text-sm">
+      <RoomPlan beds={room.beds} attachedWashroom={room.washroom_type === 'ATTACHED'} />
+      <dl className="mt-5 divide-y divide-border border-t border-border">
         {facts.map(([term, value]) => (
           <div key={term} className="flex justify-between gap-4 py-2.5">
             <dt className="text-muted-foreground">{term}</dt>

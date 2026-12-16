@@ -23,10 +23,10 @@ export const Footer: React.FC = () => {
 
   return (
     <footer className="mt-auto bg-campus text-campus-muted">
-      <div className="mx-auto flex max-w-[1168px] flex-wrap items-start justify-between gap-x-10 gap-y-5 px-4 py-8 sm:px-6">
+      <div className="mx-auto flex max-w-[1280px] flex-wrap items-end justify-between gap-x-10 gap-y-8 px-4 py-12 sm:px-6 sm:py-16">
         <div className="max-w-[46ch]">
-          <p className="font-semibold text-campus-foreground">Lovely Professional University</p>
-          <p className="mt-1 text-sm">
+          <p className="sign-type text-3xl text-campus-accent sm:text-4xl">Lovely Professional University</p>
+          <p className="mt-4">
             Hostel allocation and roommate matching. Hostel, room and fee records on this site are demonstration data.
           </p>
         </div>
@@ -36,7 +36,7 @@ export const Footer: React.FC = () => {
               <li key={link.to}>
                 <Link
                   to={link.to}
-                  className="inline-flex min-h-11 items-center text-sm font-medium text-campus-foreground underline-offset-4 hover:underline"
+                  className="inline-flex min-h-11 items-center font-semibold text-campus-foreground underline-offset-4 hover:underline"
                 >
                   {link.label}
                 </Link>

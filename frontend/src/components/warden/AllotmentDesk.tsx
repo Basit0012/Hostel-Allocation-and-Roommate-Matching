@@ -20,8 +20,8 @@ export const AllotmentDesk: React.FC<AllotmentDeskProps> = ({ queue, busy, act }
   const { applications, total, default_dates } = queue;
 
   return (
-    <section aria-labelledby="allotment-heading" className="panel p-4 sm:p-5">
-      <h2 id="allotment-heading" className="text-lg font-semibold">
+    <section aria-labelledby="allotment-heading" className="panel p-4 sm:p-6">
+      <h2 id="allotment-heading" className="text-2xl">
         Applications waiting for a bed ({total})
       </h2>
       <p className="mb-3 text-sm text-muted-foreground">

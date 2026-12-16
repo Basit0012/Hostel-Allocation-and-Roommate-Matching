@@ -39,8 +39,13 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--password', help='Password for the new demo accounts. Required in production.')
+        parser.add_argument('--if-empty', action='store_true', help='Do nothing when hostels already exist.')
 
     def handle(self, *args, **options):
+        if options['if_empty'] and Hostel.objects.exists():
+            self.stdout.write('Hostels already exist, so no demo data was added.')
+            return
+
         password = options['password'] or DEMO_PASSWORD
         if password == DEMO_PASSWORD and not settings.DEMO_PASSWORD_ALLOWED:
             raise CommandError('The demo password is public. Choose your own with --password "...".')

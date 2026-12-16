@@ -142,7 +142,7 @@ export const RoommatesPage: React.FC = () => {
           )}
 
           <section aria-labelledby="lookup-heading">
-            <h2 id="lookup-heading" className="text-lg font-semibold">
+            <h2 id="lookup-heading" className="text-2xl">
               Find someone you know
             </h2>
             <form onSubmit={handleLookup} className="mt-3 flex max-w-xl flex-wrap items-end gap-3">
@@ -194,7 +194,7 @@ export const RoommatesPage: React.FC = () => {
 
           {discover.has_preferences && (
             <section aria-labelledby="matches-heading">
-              <h2 id="matches-heading" className="mb-3 text-lg font-semibold">
+              <h2 id="matches-heading" className="mb-4 text-2xl">
                 Best matches for you
               </h2>
               {discover.recommendations.length > 0 ? (
@@ -300,7 +300,7 @@ export const RoommatesPage: React.FC = () => {
 
     return (
       <section aria-labelledby="preferences-heading" className="panel max-w-2xl p-5 sm:p-7">
-        <h2 id="preferences-heading" className="text-lg font-semibold">
+        <h2 id="preferences-heading" className="text-2xl">
           How you live
         </h2>
         <p className="mt-1 mb-6 text-sm text-muted-foreground">
@@ -357,7 +357,7 @@ interface RequestListProps {
 
 const RequestList: React.FC<RequestListProps> = ({ title, empty, requests, renderActions }) => (
   <section aria-label={title}>
-    <h2 className="mb-3 text-lg font-semibold">{title}</h2>
+    <h2 className="mb-4 text-2xl">{title}</h2>
     {requests.length === 0 ? (
       <EmptyState title="None yet">{empty}</EmptyState>
     ) : (
@@ -396,7 +396,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ group, canLeave, isLeaving, onL
     <section aria-labelledby="group-heading" className="panel max-w-2xl p-5 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="group-heading" className="text-lg font-semibold">
+          <h2 id="group-heading" className="text-2xl">
             Room {group.target_room.room_number}, {group.target_room.hostel_name}
           </h2>
           <p className="text-sm text-muted-foreground">

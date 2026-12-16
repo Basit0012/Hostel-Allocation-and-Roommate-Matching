@@ -33,9 +33,9 @@ export const RMSDeskWidget: React.FC<{ canReport: boolean }> = ({ canReport }) =
   const visible = showAll ? tickets : tickets?.slice(0, COLLAPSED);
 
   return (
-    <section aria-labelledby="maintenance-heading" className="panel p-4 sm:p-5">
+    <section aria-labelledby="maintenance-heading" className="panel p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 id="maintenance-heading" className="text-lg font-semibold">
+        <h2 id="maintenance-heading" className="text-2xl">
           Room maintenance
         </h2>
         {canReport && (

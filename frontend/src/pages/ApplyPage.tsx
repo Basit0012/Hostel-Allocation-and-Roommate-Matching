@@ -144,7 +144,7 @@ export const ApplyPage: React.FC = () => {
 
     const records = data.applications.length > 0 && (
       <section aria-labelledby="records-heading" data-enter className="mt-8">
-        <h2 id="records-heading" className="mb-3 text-lg font-semibold">
+        <h2 id="records-heading" className="mb-4 text-2xl">
           {data.applications.length > 1 ? 'Your applications' : 'Your application'}
         </h2>
         <div className="grid gap-4">
@@ -233,12 +233,12 @@ export const ApplyPage: React.FC = () => {
                     <div className="flex gap-3">
                       <span
                         aria-hidden="true"
-                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-accent-text"
+                        className="inline-flex sign-type size-14 shrink-0 items-center justify-center rounded-md bg-campus-accent text-3xl text-accent-ink"
                       >
                         {index + 1}
                       </span>
                       <div>
-                        <p className="pt-1 font-semibold">{slot.title}</p>
+                        <p className="pt-1 text-lg leading-tight font-bold">{slot.title}</p>
                         <p className="mt-0.5 text-sm text-muted-foreground">{slot.hint}</p>
                       </div>
                     </div>
@@ -306,7 +306,7 @@ export const ApplyPage: React.FC = () => {
   };
 
   return (
-    <Page title="Application" ready={Boolean(data)} className="max-w-[960px]">
+    <Page title="Application" ready={Boolean(data)} className="max-w-[1080px]">
       <PageHeader
         title="Hostel application"
         description={

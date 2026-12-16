@@ -11,8 +11,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Sun,
   UserPlus,
@@ -96,56 +94,46 @@ const SIGN_IN: NavDestination = {
 const isCurrent = (to: string, pathname: string) => (to === '/' ? pathname === '/' : pathname.startsWith(to));
 
 const iconButton =
-  'inline-flex size-11 shrink-0 items-center justify-center rounded-md text-campus-foreground transition-colors hover:bg-campus-raised';
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted';
+const stripButton =
+  'inline-flex min-h-9 items-center gap-2 rounded-sm px-2.5 text-sm font-semibold text-campus-foreground transition-colors hover:bg-campus-raised';
 
-/** A hostel gate: two blocks either side of an arch. */
+/** A hostel sign on two posts. This portal's own mark, not the university's logo. */
 const BrandMark: React.FC = () => (
-  <svg viewBox="0 0 32 32" className="size-9 shrink-0" aria-hidden="true">
-    <rect width="32" height="32" rx="7" className="fill-campus-accent" />
-    <path
-      className="fill-campus"
-      d="M6 25V11.5L16 6l10 5.500V25h-5.500v-6a4.500 4.500 0 0 0-9 0v6H6Zm9-12.500h2v-2h-2v2Z"
-    />
+  <svg viewBox="0 0 40 40" className="size-10 shrink-0" aria-hidden="true">
+    <rect width="40" height="40" rx="8" fill="#FECD46" />
+    <path fill="#0D0D10" d="M7 8h26v17H7zM11 25h4v8h-4zM25 25h4v8h-4z" />
+    <path fill="#FECD46" d="M12 12h3.500v3.200H19V12h3.500v9.200H19v-3h-3.500v3H12z" />
+    <path fill="none" stroke="#FECD46" strokeWidth="2" d="m26 13.500 3 3-3 3" />
   </svg>
 );
 
 const Brand: React.FC = () => (
-  <span className="flex min-w-0 items-center gap-2.5">
+  <span className="flex min-w-0 items-center gap-3">
     <BrandMark />
-    <span className="min-w-0 leading-tight">
-      <span className="block truncate text-[0.9375rem] font-bold tracking-[-0.01em] text-campus-foreground">
-        <span className="sm:hidden">LPU</span>
-        <span className="hidden sm:inline">Lovely Professional University</span>
+    <span className="min-w-0">
+      <span className="block truncate text-xl leading-[1.1] font-extrabold tracking-[-0.02em] [font-stretch:118%]">
+        LPU Hostels
       </span>
-      <span className="block truncate text-[0.8125rem] text-campus-muted">Hostel Allocation</span>
+      <span className="block truncate text-sm leading-tight text-muted-foreground">Lovely Professional University</span>
     </span>
   </span>
 );
 
-const NavItem: React.FC<{ item: NavDestination; compact?: boolean; onNavigate?: () => void }> = ({
-  item,
-  compact,
-  onNavigate,
-}) => {
-  const { pathname } = useLocation();
-  const active = isCurrent(item.to, pathname);
+const DrawerItem: React.FC<{ item: NavDestination; onNavigate: () => void }> = ({ item, onNavigate }) => {
+  const active = isCurrent(item.to, useLocation().pathname);
   const Icon = item.icon;
   return (
     <NavLink
       to={item.to}
-      title={compact ? item.label : undefined}
-      aria-label={compact ? item.label : undefined}
       onClick={onNavigate}
       className={cn(
-        'flex min-h-11 items-center gap-3 rounded-md text-[0.9375rem] transition-colors',
-        compact ? 'justify-center' : 'px-3',
-        active
-          ? 'bg-accent-soft font-semibold text-accent-text'
-          : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
+        'flex min-h-12 items-center gap-3 rounded-md px-3 text-lg font-semibold transition-colors',
+        active ? 'bg-campus-accent text-accent-ink' : 'hover:bg-muted',
       )}
     >
-      <Icon size={18} aria-hidden="true" className="shrink-0" />
-      {!compact && <span className="truncate">{item.label}</span>}
+      <Icon size={20} aria-hidden="true" className="shrink-0" />
+      <span className="truncate">{item.label}</span>
     </NavLink>
   );
 };
@@ -156,7 +144,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [railExpanded, setRailExpanded] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
@@ -225,113 +212,112 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-campus-border bg-campus text-campus-foreground">
-        <div className="flex h-16 items-center gap-2 px-2 sm:px-4">
+      <section aria-label="Account and tools" className="hidden bg-campus text-campus-foreground min-[1040px]:block">
+        <div className="mx-auto flex h-11 max-w-[1280px] items-center justify-between gap-6 px-6">
+          <p className="truncate text-sm text-campus-muted">
+            {isAuthenticated ? (
+              <>
+                Signed in as <span className="font-semibold text-campus-foreground">{accountName}</span>
+              </>
+            ) : (
+              'Hostel allotment, roommates, gate passes and room repairs'
+            )}
+          </p>
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" onClick={() => setCalcOpen(true)} aria-haspopup="dialog" className={stripButton}>
+              <Calculator size={16} aria-hidden="true" />
+              Fee estimator
+            </button>
+            <button type="button" onClick={toggleTheme} aria-label={themeLabel} className={stripButton}>
+              <ThemeIcon size={16} aria-hidden="true" />
+              {isDark ? 'Light' : 'Dark'}
+            </button>
+            {isAuthenticated && (
+              <button type="button" onClick={handleLogout} className={stripButton}>
+                <LogOut size={16} aria-hidden="true" />
+                Sign out
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <header className="sticky top-0 z-30 border-b border-border bg-background">
+        <div className="mx-auto flex h-16 max-w-[1280px] items-center gap-2 px-3 sm:px-6 min-[1040px]:h-[76px]">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open menu"
             aria-haspopup="dialog"
-            className={cn(iconButton, 'min-[840px]:hidden')}
+            className={cn(iconButton, 'min-[1040px]:hidden')}
           >
-            <Menu size={20} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setRailExpanded((v) => !v)}
-            aria-expanded={railExpanded}
-            aria-label={railExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
-            className={cn(iconButton, 'hidden min-[840px]:inline-flex')}
-          >
-            {railExpanded ? <PanelLeftClose size={18} aria-hidden="true" /> : <PanelLeftOpen size={18} aria-hidden="true" />}
+            <Menu size={22} aria-hidden="true" />
           </button>
 
-          <Link to="/" className="min-w-0 rounded-md">
+          <Link to="/" className="min-w-0 shrink-0 rounded-md max-[380px]:shrink">
             <Brand />
           </Link>
 
-          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+          <nav aria-label="Main" className="ml-auto hidden self-stretch min-[1040px]:block">
+            <ul className="flex h-full">
+              {destinations
+                .filter((item) => item.to !== '/')
+                .map((item) => {
+                  const active = isCurrent(item.to, location.pathname);
+                  return (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        className={cn(
+                          'relative flex h-full items-center px-3.5 text-[1.0625rem] font-semibold whitespace-nowrap transition-colors',
+                          'after:absolute after:inset-x-3.5 after:bottom-0 after:h-1.5 after:origin-left after:bg-accent-brand after:transition-transform after:duration-200',
+                          active ? 'after:scale-x-100' : 'after:scale-x-0 hover:after:scale-x-100',
+                        )}
+                      >
+                        {item.label}
+                      </NavLink>
+                    </li>
+                  );
+                })}
+            </ul>
+          </nav>
+
+          <div className="ml-auto flex items-center gap-1.5 min-[1040px]:ml-2">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-haspopup="dialog"
               aria-label="Search the portal"
-              className={cn(
-                iconButton,
-                'lg:w-60 lg:justify-start lg:gap-2.5 lg:border lg:border-campus-border lg:px-3 lg:text-campus-muted',
-              )}
+              title="Search the portal (Ctrl K)"
+              className={iconButton}
             >
-              <Search size={18} aria-hidden="true" className="shrink-0" />
-              <span className="hidden text-sm lg:inline">Search the portal</span>
-              <kbd className="ml-auto hidden font-mono text-xs lg:inline">Ctrl K</kbd>
+              <Search size={21} aria-hidden="true" />
             </button>
-            <button type="button" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel} className={iconButton}>
-              <ThemeIcon size={18} aria-hidden="true" />
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={themeLabel}
+              className={cn(iconButton, 'max-sm:hidden min-[1040px]:hidden')}
+            >
+              <ThemeIcon size={20} aria-hidden="true" />
             </button>
-
-            {isAuthenticated ? (
-              <>
-                <Link
-                  to="/dashboard"
-                  className="hidden min-h-11 max-w-52 items-center rounded-md px-3 text-sm font-semibold transition-colors hover:bg-campus-raised md:inline-flex"
-                >
-                  <span className="truncate">{accountName}</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  aria-label="Sign out"
-                  title="Sign out"
-                  className={cn(iconButton, 'hidden sm:inline-flex')}
-                >
-                  <LogOut size={18} aria-hidden="true" />
-                </button>
-              </>
-            ) : (
-              !isAuthPage && (
-                <Link to="/login" className={buttonClass('accent', 'sm', 'max-sm:hidden')}>
-                  Sign in
-                </Link>
-              )
+            {!isAuthenticated && !isAuthPage && (
+              <Link
+                to="/login"
+                className={buttonClass('accent', 'sm', 'hover:border-foreground hover:bg-foreground hover:text-background max-sm:hidden')}
+              >
+                Sign in
+              </Link>
             )}
           </div>
         </div>
       </header>
 
-      <div className="flex min-w-0 flex-1">
-        <aside
-          className={cn(
-            'sticky top-16 hidden h-[calc(100dvh-4rem)] shrink-0 flex-col justify-between overflow-y-auto border-r border-border bg-card p-3 transition-[width] duration-200 min-[840px]:flex',
-            railExpanded ? 'w-[232px]' : 'w-[68px]',
-          )}
-        >
-          <nav aria-label="Main" className="flex flex-col gap-1">
-            {destinations.map((item) => (
-              <NavItem key={item.to} item={item} compact={!railExpanded} />
-            ))}
-          </nav>
-          <button
-            type="button"
-            onClick={() => setCalcOpen(true)}
-            aria-haspopup="dialog"
-            aria-label="Fee estimator"
-            title={railExpanded ? undefined : 'Fee estimator'}
-            className={cn(
-              'flex min-h-11 items-center gap-3 rounded-md border border-border-strong bg-background text-[0.9375rem] font-medium transition-colors hover:border-control',
-              railExpanded ? 'px-3' : 'justify-center',
-            )}
-          >
-            <Calculator size={18} aria-hidden="true" className="shrink-0" />
-            {railExpanded && <span className="truncate">Fee estimator</span>}
-          </button>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-      </div>
+      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
 
       <Dialog isOpen={drawerOpen} onClose={() => setDrawerOpen(false)} label="Menu" className="dialog-drawer">
         <div className="flex h-full flex-col">
-          <div className="flex h-16 items-center justify-between gap-2 bg-campus pr-2 pl-4">
+          <div className="flex h-16 items-center justify-between gap-2 border-b border-border pr-2 pl-4">
             <Brand />
             <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close menu" className={iconButton}>
               <X size={20} aria-hidden="true" />
@@ -339,7 +325,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
           <nav aria-label="Main" className="flex flex-1 flex-col gap-1 overflow-y-auto p-3">
             {destinations.map((item) => (
-              <NavItem key={item.to} item={item} onNavigate={() => setDrawerOpen(false)} />
+              <DrawerItem key={item.to} item={item} onNavigate={() => setDrawerOpen(false)} />
             ))}
             <button
               type="button"
@@ -347,10 +333,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 setDrawerOpen(false);
                 setCalcOpen(true);
               }}
-              className="flex min-h-11 items-center gap-3 rounded-md px-3 text-[0.9375rem] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="flex min-h-12 items-center gap-3 rounded-md px-3 text-lg font-semibold hover:bg-muted"
             >
-              <Calculator size={18} aria-hidden="true" />
+              <Calculator size={20} aria-hidden="true" />
               Fee estimator
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="flex min-h-12 items-center gap-3 rounded-md px-3 text-left text-lg font-semibold hover:bg-muted"
+            >
+              <ThemeIcon size={20} aria-hidden="true" />
+              {themeLabel}
             </button>
           </nav>
           <div className="grid gap-2 border-t border-border p-4">
@@ -382,7 +376,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {!isAuthPage && (
         <nav
           aria-label="Quick links"
-          className="sticky bottom-0 z-30 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] min-[840px]:hidden"
+          className="sticky bottom-0 z-30 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] min-[1040px]:hidden"
         >
           <ul className="grid grid-cols-4">
             {bottomBar.map((item) => {
@@ -393,11 +387,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <NavLink
                     to={item.to}
                     className={cn(
-                      'flex h-15 flex-col items-center justify-center gap-1 text-xs',
-                      active ? 'font-semibold text-accent-text' : 'font-medium text-muted-foreground',
+                      'relative flex h-16 flex-col items-center justify-center gap-0.5 text-sm',
+                      active
+                        ? 'font-bold text-foreground before:absolute before:inset-x-4 before:top-0 before:h-1 before:bg-accent-brand'
+                        : 'font-medium text-muted-foreground',
                     )}
                   >
-                    <Icon size={20} aria-hidden="true" />
+                    <Icon size={21} aria-hidden="true" />
                     {item.shortLabel}
                   </NavLink>
                 </li>

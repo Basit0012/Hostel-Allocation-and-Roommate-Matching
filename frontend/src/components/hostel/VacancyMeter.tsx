@@ -13,11 +13,11 @@ export const VacancyMeter: React.FC<VacancyMeterProps> = ({ vacant, total, class
   <div className={cn('text-sm', className)}>
     <p>
       <span className="font-semibold">{formatNumber(vacant)}</span>
-      <span className="text-muted-foreground"> of {formatNumber(total)} vacant</span>
+      <span className="opacity-80"> of {formatNumber(total)} vacant</span>
     </p>
-    <div aria-hidden="true" className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border-strong">
+    <div aria-hidden="true" className="meter-track mt-1.5 h-2 overflow-hidden rounded-[2px] bg-border">
       <div
-        className="h-full rounded-full bg-accent-brand"
+        className="meter-fill h-full bg-accent-brand"
         style={{ width: `${total > 0 ? (vacant / total) * 100 : 0}%` }}
       />
     </div>

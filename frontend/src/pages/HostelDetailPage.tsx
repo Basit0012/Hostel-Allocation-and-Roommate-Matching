@@ -4,6 +4,7 @@ import { ArrowLeft, Calculator } from 'lucide-react';
 import { hostelsApi } from '../api/hostelsApi';
 import type { FloorRoomDetail, HostelDetail } from '../types/hostel';
 import { Badge, StatusBadge } from '../components/common/Badge';
+import { SignPlate } from '../components/common/SignPlate';
 import { Button, ButtonLink } from '../components/common/Button';
 import { EmptyState, ErrorState, Skeleton } from '../components/common/Feedback';
 import { ChoiceGroup } from '../components/common/Field';
@@ -47,7 +48,7 @@ export const HostelDetailPage: React.FC = () => {
   }, [load]);
 
   const backLink = (
-    <Link to="/hostels" className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+    <Link to="/hostels" className="-mt-3 mb-3 inline-flex min-h-11 items-center gap-2 font-semibold underline-offset-4 hover:underline">
       <ArrowLeft size={16} aria-hidden="true" />
       All hostels
     </Link>
@@ -56,7 +57,7 @@ export const HostelDetailPage: React.FC = () => {
   if (isLoading || !hostel) {
     return (
       <Page title="Hostel">
-        {backLink}
+        <PageHeader title="Hostel" back={backLink} />
         {isLoading ? (
           <Skeleton label="Loading the hostel" rows={3} rowClassName="h-40" />
         ) : (
@@ -77,8 +78,9 @@ export const HostelDetailPage: React.FC = () => {
 
   return (
     <Page title={hostel.name}>
-      {backLink}
       <PageHeader
+        back={backLink}
+        mark={<SignPlate code={hostel.code} className="max-sm:size-16 max-sm:[&>.sign-type]:text-4xl" />}
         title={shortHostelName(hostel.name)}
         description={hostel.description}
         actions={
@@ -92,9 +94,6 @@ export const HostelDetailPage: React.FC = () => {
         }
       >
         <div className="mt-3 flex flex-wrap gap-2">
-          <Badge tone="info" icon={null} className="font-mono">
-            {hostel.code}
-          </Badge>
           <Badge tone="info" icon={null}>
             {hostel.gender_policy_display}
           </Badge>

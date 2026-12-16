@@ -53,7 +53,7 @@ export const ContinuousTabs: FC<ContinuousTabsProps> = ({
           role="tablist"
           aria-label={label}
           onKeyDown={handleKeyDown}
-          className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted p-1"
+          className="inline-flex min-w-full items-end gap-6 border-b-2 border-border"
         >
           {tabs.map((tab) => {
             const isActive = value === tab.id;
@@ -67,19 +67,19 @@ export const ContinuousTabs: FC<ContinuousTabsProps> = ({
                 aria-controls={`${groupId}-panel`}
                 tabIndex={isActive ? 0 : -1}
                 onClick={() => onChange(tab.id)}
-                className="relative min-h-10 rounded-md px-3.5 text-sm font-medium whitespace-nowrap"
+                className="relative -mb-0.5 min-h-12 text-base whitespace-nowrap"
               >
                 {isActive && (
                   <motion.span
-                    layoutId={`tab-pill-${groupId}`}
+                    layoutId={`tab-bar-${groupId}`}
                     transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-                    className="absolute inset-0 rounded-md border border-border-strong bg-background"
+                    className="absolute inset-x-0 bottom-0 h-1 bg-accent-brand"
                   />
                 )}
                 <span
                   className={cn(
                     'relative transition-colors duration-150',
-                    isActive ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    isActive ? 'font-bold text-foreground' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
                   {tab.label}

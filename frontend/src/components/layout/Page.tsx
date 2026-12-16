@@ -59,16 +59,26 @@ interface PageHeaderProps {
   title: string;
   description?: React.ReactNode;
   actions?: React.ReactNode;
+  /** Link to the page above, shown over the title. */
+  back?: React.ReactNode;
+  /** A sign plate or similar, shown before the title. */
+  mark?: React.ReactNode;
   children?: React.ReactNode;
 }
 
-export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, actions, children }) => (
-  <header data-enter className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-    <div className="max-w-[68ch] min-w-0">
-      <h1 className="text-[1.625rem] font-bold tracking-[-0.025em] sm:text-[2rem]">{title}</h1>
-      {description && <p className="mt-2 text-muted-foreground">{description}</p>}
-      {children}
+export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, actions, back, mark, children }) => (
+  <header className="band">
+    {back}
+    <div data-enter className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+      <div className="flex min-w-0 items-start gap-4 sm:gap-6">
+        {mark}
+        <div className="max-w-[46rem] min-w-0">
+          <h1 className="sign-type text-[2rem] break-words sm:text-[clamp(2.5rem,4.4vw,3.5rem)]">{title}</h1>
+          {description && <p className="mt-3 max-w-[62ch] text-band-muted sm:text-lg">{description}</p>}
+          {children}
+        </div>
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
-    {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </header>
 );

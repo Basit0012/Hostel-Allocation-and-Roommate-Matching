@@ -21,6 +21,10 @@
   --color-border-strong: var(--border-strong);
   --color-control: var(--control-border);
   --color-ring: var(--ring);
+  --color-band: var(--band);
+  --color-band-foreground: var(--band-foreground);
+  --color-band-muted: var(--band-muted);
+  --color-band-line: var(--band-line);
   --color-campus: var(--campus);
   --color-campus-raised: var(--campus-raised);
   --color-campus-border: var(--campus-border);
@@ -47,18 +51,21 @@
 @layer base {
   html {
     scrollbar-gutter: stable;
+    scroll-padding-top: 6.5rem;
   }
 
   ::selection {
-    background-color: var(--accent-brand);
+    background-color: var(--campus-accent);
     color: var(--accent-brand-ink);
   }
 
   body {
     margin: 0;
     font-family: var(--font-sans);
-    font-size: 0.9375rem;
-    line-height: 1.55;
+    font-size: 1rem;
+    line-height: 1.5;
+    caret-color: var(--accent-brand);
+    scrollbar-color: var(--control-border) transparent;
     color: var(--foreground);
     background-color: var(--background);
     -webkit-font-smoothing: antialiased;
@@ -66,8 +73,9 @@
   }
 
   h1, h2, h3, h4 {
-    font-weight: 600;
-    line-height: 1.25;
+    font-weight: 700;
+    font-stretch: 112%;
+    line-height: 1.15;
     letter-spacing: -0.015em;
     text-wrap: balance;
   }
@@ -87,24 +95,54 @@
     outline-offset: 2px;
   }
 
-  /* Lime ring on campus green, where the default ring would disappear. */
+  /* Marigold on black, black on marigold: the default ring would disappear. */
   .bg-campus :focus-visible {
     outline-color: var(--campus-accent);
+  }
+
+  .band :focus-visible,
+  .bg-band :focus-visible {
+    outline-color: var(--band-foreground);
   }
 
   input[type='range'],
   input[type='checkbox'],
   input[type='radio'] {
-    accent-color: var(--accent-text);
+    accent-color: var(--primary);
   }
 }
 
 @layer components {
   .page {
     width: 100%;
-    max-width: 1168px;
+    max-width: 1280px;
     margin-inline: auto;
-    padding: 1.5rem 1rem 3rem;
+    padding: 0 1rem 4rem;
+  }
+
+  /* Marigold strip behind a page heading. The border image paints to the window edges
+     without adding width, so nothing scrolls sideways. */
+  .band {
+    margin-bottom: 1.75rem;
+    padding-block: 1.75rem;
+    border-image: conic-gradient(var(--band) 0 0) fill 0 / 0 / 0 100vw;
+    color: var(--band-foreground);
+  }
+
+  .band .meter-track {
+    background-color: var(--band-line) !important;
+  }
+
+  .band .meter-fill {
+    background-color: var(--band-foreground) !important;
+  }
+
+  /* Wide, heavy lettering of campus signs. */
+  .sign-type {
+    font-stretch: 125%;
+    font-weight: 800;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
   }
 
   .control {
@@ -165,15 +203,15 @@
     width: 100%;
     border-collapse: collapse;
     text-align: left;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
   }
 
   .data-table th {
     padding: 0.625rem 0.75rem;
-    border-bottom: 1px solid var(--border-strong);
-    color: var(--muted-foreground);
-    font-weight: 500;
-    font-size: 0.8125rem;
+    border-bottom: 2px solid var(--foreground);
+    color: var(--foreground);
+    font-weight: 700;
+    font-size: 0.875rem;
     white-space: nowrap;
   }
 
@@ -257,7 +295,12 @@
 
 @media (min-width: 640px) {
   .page {
-    padding: 2rem 1.5rem 4rem;
+    padding: 0 1.5rem 5rem;
+  }
+
+  .band {
+    padding-block: 2.5rem;
+    margin-bottom: 2.25rem;
   }
 
   .control {

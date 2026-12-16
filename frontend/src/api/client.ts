@@ -99,6 +99,16 @@ export async function apiClient<T>(endpoint: string, options: RequestOptions = {
 
   const contentType = response.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');
+
+  // The web host answered instead of the portal: the service behind it is switched off or restarting.
+  const isHostFailure =
+    [502, 503, 504].includes(response.status) ||
+    response.headers.get('x-render-routing') === 'no-server' ||
+    response.headers.get('x-railway-fallback') === 'true';
+  if (isHostFailure) {
+    throw new ApiError('The hostel service is offline at the moment. Try again in a minute.', response.status);
+  }
+
   const data = isJson ? await response.json() : await response.text();
 
   if (!response.ok) {

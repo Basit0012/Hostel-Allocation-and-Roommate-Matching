@@ -86,7 +86,7 @@ const StudentDashboard: React.FC<{ student: StudentDetails; email: string }> = (
       </div>
 
       <section data-enter aria-labelledby="applications-heading">
-        <h2 id="applications-heading" className="mb-4 text-lg font-semibold">
+        <h2 id="applications-heading" className="mb-4 text-2xl">
           My applications
         </h2>
         {error ? (
@@ -123,18 +123,18 @@ const StudentDashboard: React.FC<{ student: StudentDetails; email: string }> = (
   );
 };
 
-const PANEL = 'rounded-xl bg-campus px-5 py-6 text-campus-foreground sm:px-8 sm:py-8';
+const PANEL = 'rounded-xl bg-campus px-5 py-7 text-campus-foreground sm:px-9 sm:py-9';
 
 const AllocationPanel: React.FC<{ allocation: ActiveAllocation }> = ({ allocation }) => (
   <section aria-labelledby="allocation-heading" className={PANEL}>
     <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
       <div>
-        <h2 id="allocation-heading" className="text-2xl font-bold tracking-[-0.02em] sm:text-3xl">
+        <h2 id="allocation-heading" className="sign-type text-5xl text-campus-accent sm:text-7xl">
           Room {allocation.room_number}, bed {allocation.bed_identifier}
         </h2>
-        <p className="mt-1.5 text-base text-campus-muted">{allocation.hostel_name}</p>
+        <p className="mt-4 text-xl text-campus-foreground">{allocation.hostel_name}</p>
       </div>
-      <dl className="flex flex-wrap gap-x-10 gap-y-3 text-sm">
+      <dl className="flex flex-wrap gap-x-10 gap-y-3">
         <div>
           <dt className="text-campus-muted">Room</dt>
           <dd className="font-semibold">
@@ -160,10 +160,10 @@ const NextStepPanel: React.FC<{ latest: HostelApplicationItem | null; isLoading:
   const needsChoices = !latest || ['REJECTED', 'CANCELLED', 'DRAFT'].includes(latest.status);
   return (
     <section aria-labelledby="status-heading" className={PANEL}>
-      <h2 id="status-heading" className="text-2xl font-bold tracking-[-0.02em] sm:text-3xl">
+      <h2 id="status-heading" className="sign-type text-4xl text-campus-accent sm:text-5xl">
         {latest ? `Application ${latest.status_display.toLowerCase()}` : 'You have not applied yet'}
       </h2>
-      <p className="mt-2 max-w-[60ch] text-campus-muted">
+      <p className="mt-4 max-w-[60ch] text-lg text-campus-muted">
         {needsChoices
           ? 'Rank up to three hostels or rooms. The warden reviews them and the hostel office assigns your bed.'
           : 'You do not need to do anything. Your room and bed appear here once they are assigned.'}
@@ -175,7 +175,7 @@ const NextStepPanel: React.FC<{ latest: HostelApplicationItem | null; isLoading:
         </ButtonLink>
         <Link
           to={needsChoices ? '/roommates' : '/apply'}
-          className={buttonClass('ghost', 'md', 'border-campus-border text-campus-foreground hover:bg-campus-raised')}
+          className={buttonClass('ghost', 'md', 'border-campus-foreground text-campus-foreground hover:bg-campus-raised')}
         >
           {needsChoices ? 'Find a roommate' : 'View my application'}
         </Link>

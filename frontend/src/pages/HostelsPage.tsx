@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { hostelsApi } from '../api/hostelsApi';
 import { useAuth } from '../context/AuthContext';
 import type { HostelSummary } from '../types/hostel';
 import { Badge } from '../components/common/Badge';
+import { SignPlate } from '../components/common/SignPlate';
 import { Button } from '../components/common/Button';
 import { EmptyState, ErrorState, Skeleton } from '../components/common/Feedback';
 import { ChoiceGroup, Field } from '../components/common/Field';
@@ -103,7 +104,7 @@ export const HostelsPage: React.FC = () => {
       </div>
 
       {isLoading ? (
-        <Skeleton label="Loading hostels" rows={6} rowClassName="h-24" />
+        <Skeleton label="Loading hostels" rows={6} rowClassName="h-44" className="grid gap-4 lg:grid-cols-2" />
       ) : error ? (
         <ErrorState title="Hostels are not available" message={error} onRetry={load} />
       ) : visible.length === 0 ? (
@@ -126,10 +127,10 @@ export const HostelsPage: React.FC = () => {
         </EmptyState>
       ) : (
         <section data-enter aria-label="Hostel list">
-          <p className="mb-3 text-sm text-muted-foreground" aria-live="polite">
+          <p className="mb-4 text-muted-foreground" aria-live="polite">
             {plural(visible.length, 'hostel')}, {plural(vacantBeds, 'vacant bed')}
           </p>
-          <ul className="panel divide-y divide-border overflow-hidden">
+          <ul className="grid gap-4 lg:grid-cols-2">
             {visible.map((hostel) => (
               <HostelRow key={hostel.id} hostel={hostel} />
             ))}
@@ -144,27 +145,27 @@ const HostelRow: React.FC<{ hostel: HostelSummary }> = ({ hostel }) => (
   <li>
     <Link
       to={`/hostels/${hostel.id}`}
-      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-3 px-4 py-4 transition-colors hover:bg-muted focus-visible:-outline-offset-2 sm:px-5 lg:grid-cols-[minmax(0,1fr)_10rem_9.5rem_auto]"
+      className="panel group flex h-full gap-4 p-4 transition-colors hover:border-foreground sm:gap-6 sm:p-5"
     >
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className="font-mono text-sm font-semibold text-accent-text">{hostel.code}</span>
-          <h2 className="text-base font-semibold">{shortHostelName(hostel.name)}</h2>
+      <SignPlate
+        code={hostel.code}
+        className="transition-colors duration-200 group-hover:bg-campus-accent group-hover:text-accent-ink group-hover:[&>span]:text-accent-ink sm:h-auto sm:min-h-32 sm:w-28"
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-xl underline-offset-4 group-hover:underline sm:text-2xl">{shortHostelName(hostel.name)}</h2>
           {hostel.status !== 'ACTIVE' && <Badge tone="warning">{hostel.status_display}</Badge>}
         </div>
-        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{hostel.description}</p>
-      </div>
-      <ChevronRight
-        size={20}
-        aria-hidden="true"
-        className="text-muted-foreground transition-transform group-hover:translate-x-0.5 lg:order-last"
-      />
-      <VacancyMeter vacant={hostel.vacant_beds} total={hostel.total_beds} className="max-lg:col-span-2" />
-      <div className="text-sm max-lg:col-span-2">
-        <p className="font-semibold">From {formatRupees(hostel.min_standard_fee)}</p>
-        <p className="text-muted-foreground">
-          {formatNumber(hostel.ac_rooms_count)} AC, {formatNumber(hostel.cooler_rooms_count)} cooler rooms
-        </p>
+        <p className="mt-1.5 line-clamp-2 text-muted-foreground">{hostel.description}</p>
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-4">
+          <VacancyMeter vacant={hostel.vacant_beds} total={hostel.total_beds} className="min-w-36 flex-1" />
+          <div className="sm:text-right">
+            <p className="text-lg leading-tight font-bold">From {formatRupees(hostel.min_standard_fee)}</p>
+            <p className="text-sm text-muted-foreground">
+              {formatNumber(hostel.ac_rooms_count)} AC, {formatNumber(hostel.cooler_rooms_count)} cooler rooms
+            </p>
+          </div>
+        </div>
       </div>
     </Link>
   </li>

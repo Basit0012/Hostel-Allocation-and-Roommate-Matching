@@ -97,11 +97,11 @@ export function ChoiceGroup<T extends string | number>({
           <label
             key={option.value}
             className={cn(
-              'relative inline-flex min-h-11 items-center justify-center rounded-md border px-3.5 text-sm font-medium transition-colors',
+              'relative inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-[0.9375rem] font-semibold transition-colors',
               'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
               option.value === value
-                ? 'border-accent-text bg-accent-soft text-accent-text'
-                : 'border-border-strong bg-background text-foreground hover:border-control',
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-control bg-background text-foreground hover:border-foreground',
               option.disabled && 'cursor-not-allowed border-dashed text-muted-foreground hover:border-border-strong',
             )}
           >

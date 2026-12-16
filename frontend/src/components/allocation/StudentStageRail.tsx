@@ -84,60 +84,60 @@ function buildStages({ user, latestApp, roommateGroup }: StageInput): LifecycleS
   ];
 }
 
-const MARKERS: Record<StageState, { className: string; icon?: React.ReactNode; srText: string }> = {
+const MARKERS: Record<StageState, { plate: string; icon?: React.ReactNode; srText: string }> = {
   done: {
-    className: 'border-accent-brand bg-accent-brand text-accent-ink',
-    icon: <Check size={16} strokeWidth={3} aria-hidden="true" />,
+    plate: 'bg-campus-accent text-accent-ink',
+    icon: <Check size={26} strokeWidth={3.5} aria-hidden="true" />,
     srText: 'Done',
   },
-  active: { className: 'border-accent-text bg-background text-accent-text ring-4 ring-accent-soft', srText: 'In progress' },
+  active: { plate: 'bg-campus text-campus-foreground', srText: 'In progress' },
   danger: {
-    className: 'border-bad bg-bad-bg text-bad',
-    icon: <X size={16} strokeWidth={3} aria-hidden="true" />,
+    plate: 'border-2 border-bad bg-bad-bg text-bad',
+    icon: <X size={26} strokeWidth={3.5} aria-hidden="true" />,
     srText: 'Needs attention',
   },
-  upcoming: { className: 'border-control bg-background text-muted-foreground', srText: 'Not started' },
+  upcoming: { plate: 'bg-muted text-foreground', srText: 'Not started' },
   untracked: {
-    className: 'border-dashed border-control bg-background text-muted-foreground',
-    icon: <Minus size={16} aria-hidden="true" />,
+    plate: 'border-2 border-dashed border-control text-muted-foreground',
+    icon: <Minus size={26} aria-hidden="true" />,
     srText: '',
   },
 };
 
+/** The seven stages as a run of signs: marigold is done, black is where you are now. */
 export const StudentStageRail: React.FC<StageInput> = (props) => {
   const stages = buildStages(props);
   const isPersonal = Boolean(props.user?.student);
 
   return (
-    <ol className="grid lg:grid-cols-7">
+    <ol className="grid gap-x-2.5 gap-y-2.5 lg:grid-cols-7">
       {stages.map((stage, index) => {
         const marker = MARKERS[stage.state];
-        const isLast = index === stages.length - 1;
         return (
-          <li key={stage.label} className="relative flex gap-3.5 pb-6 last:pb-0 lg:flex-col lg:gap-3 lg:pr-4 lg:pb-0">
-            {!isLast && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'absolute top-8 bottom-0 left-4 w-0.5 -translate-x-1/2 lg:top-4 lg:right-0 lg:bottom-auto lg:left-8 lg:h-0.5 lg:w-auto lg:translate-x-0 lg:-translate-y-1/2',
-                  stage.state === 'done' ? 'bg-accent-brand' : 'bg-border-strong',
-                )}
-              />
-            )}
+          <li key={stage.label} className="flex items-center gap-4 lg:block">
             <span
               className={cn(
-                'relative z-10 inline-flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold tabular-nums',
-                marker.className,
+                'sign-type flex size-14 shrink-0 items-center justify-center rounded-md text-3xl lg:mb-4 lg:h-20 lg:w-full lg:justify-start lg:px-4 lg:text-5xl',
+                marker.plate,
               )}
             >
-              {marker.icon ?? <span aria-hidden="true">{index + 1}</span>}
+              {marker.icon ?? (
+                <span aria-hidden="true" className="translate-y-[0.06em]">
+                  {index + 1}
+                </span>
+              )}
             </span>
-            <div className="min-w-0 pt-1 lg:pt-0">
-              <p className={cn('font-semibold', stage.state === 'untracked' && 'text-muted-foreground')}>
+            <div className="min-w-0 lg:pr-2">
+              <p className={cn('text-lg leading-tight font-bold', stage.state === 'untracked' && 'text-muted-foreground')}>
                 {stage.label}
                 {isPersonal && marker.srText && <span className="sr-only">: {marker.srText}</span>}
               </p>
-              <p className={cn('text-sm', stage.state === 'danger' ? 'font-medium text-bad' : 'text-muted-foreground')}>
+              <p
+                className={cn(
+                  'mt-0.5 leading-snug lg:mt-1.5',
+                  stage.state === 'danger' ? 'font-semibold text-bad' : 'text-muted-foreground',
+                )}
+              >
                 {stage.detail}
               </p>
             </div>
