@@ -103,7 +103,10 @@ class ApiEndpointsTestCase(TestCase):
     def test_spa_view_serves_html(self):
         resp = self.client.get(reverse('spa_root'))
         self.assertIn(resp.status_code, (200, 302))
-        if resp.status_code == 200:
+        if resp['Content-Type'].startswith('application/json'):
+            # No frontend build on this machine: the address describes the API instead.
+            self.assertEqual(resp.json()['status'], 'healthy')
+        elif resp.status_code == 200:
             self.assertIn('root', resp.content.decode())
 
     def test_api_roommates_discover_returns_recommendations(self):
