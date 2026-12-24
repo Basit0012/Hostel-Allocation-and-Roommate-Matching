@@ -7,6 +7,7 @@ import { Button } from '../common/Button';
 import { Modal } from '../common/Dialog';
 import { EmptyState, Notice } from '../common/Feedback';
 import { Field } from '../common/Field';
+import { ReasonForm } from '../common/ReasonForm';
 import type { DeskAct } from './desk';
 
 interface AllotmentDeskProps {
@@ -17,6 +18,7 @@ interface AllotmentDeskProps {
 
 export const AllotmentDesk: React.FC<AllotmentDeskProps> = ({ queue, busy, act }) => {
   const [assigning, setAssigning] = useState<WaitingApplication | null>(null);
+  const [rejecting, setRejecting] = useState<WaitingApplication | null>(null);
   const { applications, total, default_dates } = queue;
 
   return (
@@ -56,17 +58,28 @@ export const AllotmentDesk: React.FC<AllotmentDeskProps> = ({ queue, busy, act }
                   {application.group.members.join(', ')}
                 </p>
               )}
-              <Button
-                size="sm"
-                className="mt-3"
-                isLoading={busy === `application-${application.id}`}
-                disabled={busy !== null}
-                aria-haspopup="dialog"
-                aria-label={`${application.group ? 'Allot beds to the group of' : 'Allot a bed to'} ${application.student_name}`}
-                onClick={() => setAssigning(application)}
-              >
-                {application.group ? 'Allot beds to the group' : 'Allot a bed'}
-              </Button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  isLoading={busy === `application-${application.id}`}
+                  disabled={busy !== null}
+                  aria-haspopup="dialog"
+                  aria-label={`${application.group ? 'Allot beds to the group of' : 'Allot a bed to'} ${application.student_name}`}
+                  onClick={() => setAssigning(application)}
+                >
+                  {application.group ? 'Allot beds to the group' : 'Allot a bed'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={busy !== null}
+                  aria-haspopup="dialog"
+                  aria-label={`Reject the application of ${application.student_name}`}
+                  onClick={() => setRejecting(application)}
+                >
+                  Reject
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -88,6 +101,31 @@ export const AllotmentDesk: React.FC<AllotmentDeskProps> = ({ queue, busy, act }
             }}
           />
         )}
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(rejecting)}
+        onClose={() => setRejecting(null)}
+        title="Reject this application?"
+        description={rejecting?.student_name}
+      >
+        <p className="mb-4">
+          The student can apply again while the intake is open.
+          {rejecting?.group && ' They also leave their roommate group.'}
+        </p>
+        <ReasonForm
+          submitLabel="Reject the application"
+          onSubmit={(reason) => {
+            const application = rejecting;
+            setRejecting(null);
+            if (application) {
+              void act(
+                `application-${application.id}`,
+                async () => (await allotmentsApi.reject(application.id, reason)).message,
+              );
+            }
+          }}
+        />
       </Modal>
     </section>
   );

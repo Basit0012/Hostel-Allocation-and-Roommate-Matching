@@ -121,7 +121,7 @@ def get(client, user, name, params=None):
 def pass_payload(**overrides):
     leave = timezone.now() + datetime.timedelta(hours=2)
     return {
-        'pass_type': 'DAY_PASS', 'destination': 'City', 'reason': 'Books',
+        'pass_type': 'OUTSTATION_PASS', 'destination': 'City', 'reason': 'Books',
         'departure_date': leave.isoformat(),
         'expected_return_date': (leave + datetime.timedelta(hours=4)).isoformat(),
         **overrides,

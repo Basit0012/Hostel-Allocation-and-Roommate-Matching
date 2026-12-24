@@ -2,7 +2,9 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { NotificationsProvider } from './context/NotificationsContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { ErrorBoundary } from './components/layout/ErrorBoundary';
 import { Layout } from './components/layout/Layout';
 import { Skeleton } from './components/common/Feedback';
 
@@ -14,6 +16,8 @@ const RoomCatalogPage = lazy(() => import('./pages/RoomCatalogPage').then(m => (
 const RoommatesPage = lazy(() => import('./pages/RoommatesPage').then(m => ({ default: m.RoommatesPage })));
 const ApplyPage = lazy(() => import('./pages/ApplyPage').then(m => ({ default: m.ApplyPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const ReportsPage = lazy(() => import('./pages/ReportsPage').then(m => ({ default: m.ReportsPage })));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then(m => ({ default: m.NotFoundPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
 
@@ -45,38 +49,55 @@ const ProtectedRoute: React.FC<{
 
 const studentsOnly = (page: React.ReactNode) => <ProtectedRoute allowedRoles={['STUDENT']}>{page}</ProtectedRoute>;
 
+const PageErrorBoundary: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <ErrorBoundary resetKey={useLocation().pathname}>{children}</ErrorBoundary>
+);
+
 export const App: React.FC = () => {
   return (
     <MotionConfig reducedMotion="user">
       <ThemeProvider>
         <BrowserRouter>
           <AuthProvider>
-            <Layout>
-              <Suspense fallback={<PageLoader />}>
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-                  <Route path="/hostels" element={<HostelsPage />} />
-                  <Route path="/hostels/:id" element={<HostelDetailPage />} />
-                  <Route path="/rooms" element={<RoomCatalogPage />} />
+            <NotificationsProvider>
+              <Layout>
+                <PageErrorBoundary>
+                  <Suspense fallback={<PageLoader />}>
+                    <Routes>
+                      <Route path="/" element={<HomePage />} />
+                      <Route path="/hostels" element={<HostelsPage />} />
+                      <Route path="/hostels/:id" element={<HostelDetailPage />} />
+                      <Route path="/rooms" element={<RoomCatalogPage />} />
 
-                  <Route path="/roommates" element={studentsOnly(<RoommatesPage />)} />
-                  <Route path="/apply" element={studentsOnly(<ApplyPage />)} />
-                  <Route
-                    path="/dashboard"
-                    element={
-                      <ProtectedRoute>
-                        <DashboardPage />
-                      </ProtectedRoute>
-                    }
-                  />
+                      <Route path="/roommates" element={studentsOnly(<RoommatesPage />)} />
+                      <Route path="/apply" element={studentsOnly(<ApplyPage />)} />
+                      <Route
+                        path="/dashboard"
+                        element={
+                          <ProtectedRoute>
+                            <DashboardPage />
+                          </ProtectedRoute>
+                        }
+                      />
 
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route path="/register" element={<RegisterPage />} />
+                      <Route
+                        path="/reports"
+                        element={
+                          <ProtectedRoute allowedRoles={['WARDEN', 'ADMIN']}>
+                            <ReportsPage />
+                          </ProtectedRoute>
+                        }
+                      />
 
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </Suspense>
-            </Layout>
+                      <Route path="/login" element={<LoginPage />} />
+                      <Route path="/register" element={<RegisterPage />} />
+
+                      <Route path="*" element={<NotFoundPage />} />
+                    </Routes>
+                  </Suspense>
+                </PageErrorBoundary>
+              </Layout>
+            </NotificationsProvider>
           </AuthProvider>
         </BrowserRouter>
       </ThemeProvider>

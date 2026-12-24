@@ -77,6 +77,9 @@ One self-hosted family, **Anek Latin**, the Latin of an Indian multi-script fami
 4. **`StudentStageRail`**: the seven stages as signs. Marigold is done, black is now, dashed is not tracked.
 5. **`ArchitecturalFloorPlan`**, **`Dialog` / `Modal`**, **`Field`**, **`ChoiceGroup`**, **`ContinuousTabs`**, **`CardSplitAccordion`**, **`CommandSearch`**, **`Notice` / `EmptyState` / `ErrorState` / `Skeleton`**.
 6. **`Button` / `ButtonLink`**: `primary`, `secondary`, `ghost`, `danger`, and `accent` (marigold, on black or in the menu bar).
+7. **`NotificationCenter`**: the bell in the menu and its panel. Unread notices use a yellow icon plate, bold title and a hidden "Unread" label.
+8. **`ReasonForm`**: every refusal by staff asks for a reason that the student can read.
+9. **Report bars**: one orange bar on a grey track, always with the figure written beside it.
 
 Every page has a loading, an empty and a failed state, and a failure always offers a retry.
 

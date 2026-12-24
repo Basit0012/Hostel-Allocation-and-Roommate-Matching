@@ -154,7 +154,7 @@ class TestNotificationDispatcher:
 
         assert notif.recipient == user1
         assert notif.notification_type == NotificationType.APPLICATION
-        assert "Approved" in notif.title
+        assert notif.title == "Application approved"
         assert "Eligible for campus housing" in notif.message
 
     def test_notify_roommate_request_lifecycle(self, setup_data):
@@ -181,7 +181,7 @@ class TestNotificationDispatcher:
         req.save()
         notif_resp = notify_roommate_request_responded(req, 'ACCEPT')
         assert notif_resp.recipient == s1.user
-        assert "Accepted" in notif_resp.title
+        assert "accepted" in notif_resp.title
 
     def test_notify_bed_allocated(self, setup_data):
         """Allocation confirmation delivers rich hostel and room details."""
@@ -192,7 +192,7 @@ class TestNotificationDispatcher:
         notif = notify_bed_allocated(alloc)
         assert notif.recipient == user1
         assert notif.notification_type == NotificationType.ALLOCATION
-        assert "Room 205 (Bed A)" in notif.title
+        assert "room 205, bed A" in notif.title
         assert "Men Hostel 1" in notif.message
         assert "Block A" in notif.message
 

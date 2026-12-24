@@ -12,6 +12,8 @@ class NotificationType(models.TextChoices):
     APPLICATION = 'APPLICATION', _('Application Lifecycle')
     ROOMMATE = 'ROOMMATE', _('Roommate Request / Group')
     ALLOCATION = 'ALLOCATION', _('Bed Allocation')
+    GATE_PASS = 'GATE_PASS', _('Gate Pass')
+    MAINTENANCE = 'MAINTENANCE', _('Room Maintenance')
 
 
 class Notification(models.Model):

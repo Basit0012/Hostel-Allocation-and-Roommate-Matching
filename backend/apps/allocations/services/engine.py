@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.utils.translation import gettext_lazy as _
 
 from apps.hostels.models import Bed, BedStatus, HostelStatus, RoomStatus
-from apps.applications.models import HostelApplication, ApplicationStatus
+from apps.applications.models import HostelApplication, ApplicationStatus, ApplicationStatusHistory
 from apps.allocations.models import Allocation, AllocationHistory
 from apps.roommates.models import RoommateGroup
 from apps.allocations.services.eligibility import (
@@ -28,6 +28,18 @@ def _free_beds():
         status=BedStatus.VACANT,
         room__floor__block__hostel__status=HostelStatus.ACTIVE,
     ).exclude(room__status=RoomStatus.MAINTENANCE)
+
+
+def _set_application_status(application: HostelApplication, new_status: str, changed_by, notes: str) -> None:
+    """Change an application's status and keep the change in its history."""
+    if application.status == new_status:
+        return
+    ApplicationStatusHistory.objects.create(
+        application=application, from_status=application.status, to_status=new_status,
+        changed_by=changed_by, notes=notes,
+    )
+    application.status = new_status
+    application.save(update_fields=['status'])
 
 
 def allocate_individual_student(
@@ -80,8 +92,8 @@ def allocate_individual_student(
 
         # 3. If no beds available in any prioritized choices, place application on waitlist
         if not assigned_bed:
-            application.status = ApplicationStatus.WAITLISTED
-            application.save(update_fields=['status'])
+            _set_application_status(
+                application, ApplicationStatus.WAITLISTED, allocated_by, 'No vacant bed in any chosen hostel.')
             return None
 
         # 4. Atomically occupy bed and update room status if full
@@ -106,8 +118,9 @@ def allocate_individual_student(
         )
 
         # 6. Update application status to ALLOCATED
-        application.status = ApplicationStatus.ALLOCATED
-        application.save(update_fields=['status'])
+        _set_application_status(
+            application, ApplicationStatus.ALLOCATED, allocated_by,
+            f'Bed {assigned_bed.bed_identifier}, room {target_room.room_number}.')
 
         # 7. Create immutable AllocationHistory audit log
         AllocationHistory.objects.create(
@@ -178,8 +191,8 @@ def allocate_roommate_group(
             )
 
             # Update application status
-            app.status = ApplicationStatus.ALLOCATED
-            app.save(update_fields=['status'])
+            _set_application_status(
+                app, ApplicationStatus.ALLOCATED, allocated_by, f'Bed {bed.bed_identifier}, room {target_room.room_number}.')
 
             # Log history
             AllocationHistory.objects.create(
@@ -226,8 +239,8 @@ def cancel_or_release_allocation(
 
         # Update application status to CANCELLED
         app = allocation.application
-        app.status = ApplicationStatus.CANCELLED
-        app.save(update_fields=['status'])
+        _set_application_status(
+            app, ApplicationStatus.CANCELLED, recorded_by, reason or 'Allocation cancelled and bed released.')
 
         # Audit history log
         AllocationHistory.objects.create(

@@ -9,6 +9,11 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import Role
 from apps.applications.models import AccommodationCycle
+from apps.notifications.services.dispatcher import (
+    notify_group_member_left,
+    notify_roommate_request_received,
+    notify_roommate_request_responded,
+)
 from apps.roommates.models import (
     RoommatePreference,
     RoommateRequest,
@@ -252,6 +257,7 @@ def send_request_api_view(request):
 
     try:
         req = send_roommate_request(student, target_id, cycle)
+        notify_roommate_request_received(req)
         return JsonResponse({
             'success': True,
             'message': f'Roommate request sent to {target_id}.',
@@ -277,6 +283,7 @@ def respond_request_api_view(request, pk):
 
     try:
         req = respond_to_roommate_request(pk, student, action)
+        notify_roommate_request_responded(req, action)
         return JsonResponse({
             'success': True,
             'message': f'Request has been {req.get_status_display().lower()}.',
@@ -359,8 +366,13 @@ def leave_group_api_view(request):
     group = get_student_active_group(student, cycle) if cycle else None
     if not group:
         return JsonResponse({'error': 'You are not in a roommate group.'}, status=400)
+    others = [
+        member.student for member in
+        group.members.exclude(student=student).select_related('student__user', 'student__registry')
+    ]
     try:
         leave_roommate_group(group.pk, student)
     except ValidationError as e:
         return JsonResponse({'error': error_text(e)}, status=400)
+    notify_group_member_left(others, student)
     return JsonResponse({'success': True, 'message': 'You left the roommate group.'})

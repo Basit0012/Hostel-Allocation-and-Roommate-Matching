@@ -9,4 +9,10 @@ export const allotmentsApi = {
       method: 'POST',
       body: JSON.stringify(dates),
     }),
+
+  reject: (applicationId: number, reason: string) =>
+    apiClient<{ message: string; status: string }>(`/api/allotments/${applicationId}/reject/`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
 };

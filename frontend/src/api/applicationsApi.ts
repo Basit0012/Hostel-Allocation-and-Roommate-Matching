@@ -22,5 +22,8 @@ export const applicationsApi = {
       }
     ),
 
+  withdrawApplication: (id: number) =>
+    apiClient<{ message: string; status: string }>(`/api/applications/${id}/withdraw/`, { method: 'POST' }),
+
   getDashboardSummary: () => apiClient<DashboardSummary>('/api/dashboard/summary/'),
 };

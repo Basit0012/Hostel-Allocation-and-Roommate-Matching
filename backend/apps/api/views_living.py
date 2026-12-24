@@ -30,6 +30,13 @@ from apps.hostels.services.fee_structure import (
     calculate_electricity_overage,
 )
 from apps.allocations.models import Allocation
+from apps.audit.services import record_action
+from apps.notifications.models import NotificationType
+from apps.notifications.services.dispatcher import (
+    notify_gate_pass_updated,
+    notify_hostel_wardens,
+    notify_ticket_updated,
+)
 from .utils import parse_json_object, text_field
 
 
@@ -81,6 +88,10 @@ def _parse_aware_datetime(value):
     if parsed and timezone.is_naive(parsed):
         parsed = timezone.make_aware(parsed)
     return parsed
+
+
+def _campus_time(value):
+    return timezone.localtime(value).strftime('%d %b, %I:%M %p')
 
 
 # =============================================================================
@@ -151,7 +162,9 @@ def gate_pass_api_view(request):
     # POST: Apply for Gate Pass
     if not student:
         return error_resp
-    if not Allocation.objects.filter(student=student, is_active=True).exists():
+    allocation = Allocation.objects.filter(student=student, is_active=True).select_related(
+        'bed__room__floor__block__hostel').first()
+    if not allocation:
         return JsonResponse({'error': 'Gate passes are available once you have been allotted a bed.'}, status=400)
 
     body = parse_json_object(request)
@@ -183,6 +196,10 @@ def gate_pass_api_view(request):
     if return_dt <= departure_dt:
         return JsonResponse({'error': 'Expected return must be after departure time.'}, status=400)
 
+    if pass_type == PassType.DAY_PASS and timezone.localdate(return_dt) != timezone.localdate(departure_dt):
+        return JsonResponse(
+            {'error': 'A day pass ends on the day it starts. Choose outstation or home leave to stay overnight.'}, status=400)
+
     gate_pass = GatePass.objects.create(
         student=student,
         pass_type=pass_type,
@@ -191,6 +208,11 @@ def gate_pass_api_view(request):
         departure_date=departure_dt,
         expected_return_date=return_dt,
         status=GatePassStatusChoices.SUBMITTED,
+    )
+    notify_hostel_wardens(
+        allocation.bed.room.floor.block.hostel, NotificationType.GATE_PASS,
+        f'Gate pass request from {student.registry.full_name}',
+        f'{destination}, leaving {_campus_time(departure_dt)}.',
     )
 
     return JsonResponse({
@@ -306,6 +328,12 @@ def gate_pass_action_view(request, pk):
             gate_pass.warden_remarks = 'Cancelled by hostel staff.' if is_staff else 'Cancelled by student.'
         gate_pass.save()
 
+    record_action(
+        request, f'GATE_PASS_{action.upper()}', gate_pass,
+        student_id=gate_pass.student.student_id, status=gate_pass.status,
+    )
+    notify_gate_pass_updated(gate_pass, action, due=_campus_time(gate_pass.expected_return_date))
+
     payload = {'message': message, 'status': gate_pass.status}
     if action == 'warden_approve':
         payload['qr_token'] = str(gate_pass.qr_token)
@@ -383,7 +411,8 @@ def rms_tickets_api_view(request):
         return JsonResponse({'error': 'Choose a valid priority.'}, status=400)
 
     # A ticket always belongs to the reporting student's own room.
-    alloc = Allocation.objects.filter(student=student, is_active=True).select_related('bed__room').first()
+    alloc = Allocation.objects.filter(student=student, is_active=True).select_related(
+        'bed__room__floor__block__hostel').first()
     if not alloc:
         return JsonResponse({'error': 'You can report a room issue once you have been allotted a bed.'}, status=400)
     room = alloc.bed.room
@@ -405,6 +434,11 @@ def rms_tickets_api_view(request):
         # Numbered from the row id, which stays unique after deletions and under load.
         ticket.ticket_number = f'RMS-{timezone.now().year}-{ticket.pk:05d}'
         ticket.save(update_fields=['ticket_number'])
+    notify_hostel_wardens(
+        room.floor.block.hostel, NotificationType.MAINTENANCE,
+        f'Repair reported in room {room.room_number}',
+        f'{title}. {ticket.get_category_display()}, {ticket.get_priority_display()}, {ticket.ticket_number}.',
+    )
 
     return JsonResponse({
         'message': 'Maintenance ticket logged successfully.',
@@ -436,6 +470,7 @@ def rms_ticket_update_view(request, pk):
     notes = text_field(body, 'notes')
 
     if new_status in RMSTicketStatusChoices.values:
+        old_status = ticket.status
         ticket.status = new_status
         if new_status == RMSTicketStatusChoices.RESOLVED:
             ticket.resolved_at = timezone.now()
@@ -443,6 +478,10 @@ def rms_ticket_update_view(request, pk):
         elif new_status == RMSTicketStatusChoices.ESCALATED:
             ticket.escalated_at = timezone.now()
         ticket.save()
+        if new_status != old_status:
+            record_action(
+                request, 'TICKET_UPDATED', ticket, ticket=ticket.ticket_number, old=old_status, new=new_status)
+            notify_ticket_updated(ticket)
         return JsonResponse({'message': 'Ticket updated.', 'status': ticket.status})
 
     return JsonResponse({'error': 'Invalid status provided.'}, status=400)

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { livingApi } from '../../api/livingApi';
+import { useNotifications } from '../../context/NotificationsContext';
 import type { RMSTicketItem, RMSTicketPriority, RMSTradeCategory } from '../../types/living';
 import { errorMessage, formatDateTime } from '@/lib/format';
 import { Badge, StatusBadge } from '../common/Badge';
@@ -26,9 +27,10 @@ export const RMSDeskWidget: React.FC<{ canReport: boolean }> = ({ canReport }) =
       .catch((err) => setLoadError(errorMessage(err, 'Your maintenance reports could not be loaded.')));
   }, []);
 
+  const { arrivals } = useNotifications();
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, arrivals]);
 
   const visible = showAll ? tickets : tickets?.slice(0, COLLAPSED);
 

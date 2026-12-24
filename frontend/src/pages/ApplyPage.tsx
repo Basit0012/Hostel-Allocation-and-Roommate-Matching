@@ -12,7 +12,7 @@ import { Button, ButtonLink } from '../components/common/Button';
 import { EmptyState, ErrorState, Notice, Skeleton } from '../components/common/Feedback';
 import { Field } from '../components/common/Field';
 import { Page, PageHeader } from '../components/layout/Page';
-import { errorMessage, formatDate, plural } from '@/lib/format';
+import { errorMessage, formatDate, formatRupees, plural } from '@/lib/format';
 
 interface Choice {
   hostelId: string;
@@ -149,7 +149,15 @@ export const ApplyPage: React.FC = () => {
         </h2>
         <div className="grid gap-4">
           {data.applications.map((app) => (
-            <ApplicationRecord key={app.id} application={app} />
+            <ApplicationRecord
+              key={app.id}
+              application={app}
+              onWithdrawn={() => {
+                setSuccess('');
+                setChoices([NO_CHOICE, NO_CHOICE, NO_CHOICE]);
+                void load();
+              }}
+            />
           ))}
         </div>
       </section>
@@ -226,6 +234,7 @@ export const ApplyPage: React.FC = () => {
             {SLOTS.map((slot, index) => {
               const choice = choices[index];
               const rooms = data.rooms.filter((r) => String(r.hostel_id) === choice.hostelId);
+              const room = rooms.find((r) => String(r.id) === choice.roomId);
               return (
                 <li key={slot.title}>
                   <fieldset className="grid gap-4 p-4 sm:p-6 md:grid-cols-[13rem_minmax(0,1fr)]">
@@ -278,6 +287,13 @@ export const ApplyPage: React.FC = () => {
                           </select>
                         )}
                       </Field>
+                      {room && (
+                        <p className="text-sm text-muted-foreground sm:col-span-2" aria-live="polite">
+                          <strong className="text-foreground">{formatRupees(room.standard_fee)}</strong> for the session,{' '}
+                          {room.vacant_beds_count} of {plural(room.capacity, 'bed')} vacant,{' '}
+                          {room.washroom_type_display.toLowerCase()}
+                        </p>
+                      )}
                     </div>
                   </fieldset>
                 </li>
@@ -291,8 +307,8 @@ export const ApplyPage: React.FC = () => {
           )}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <p className="max-w-[52ch] flex-1 basis-64 text-sm text-muted-foreground">
-              You can submit one application for this intake, and it cannot be edited afterwards. Submitting does not hold
-              a bed.
+              You can have one application for this intake. To change it later, withdraw it and apply again. Submitting does
+              not hold a bed.
             </p>
             <Button type="submit" isLoading={isSubmitting}>
               Submit application

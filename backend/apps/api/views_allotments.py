@@ -14,16 +14,13 @@ from apps.accounts.models import Role
 from apps.allocations.models import Allocation
 from apps.allocations.services.engine import allocate_individual_student, allocate_roommate_group
 from apps.applications.models import AccommodationCycle, ApplicationStatus, HostelApplication
+from apps.applications.services.submission import OPEN_STATUSES, close_application
+from apps.audit.services import record_action
 from apps.hostels.models import WardenAssignment
+from apps.notifications.services.dispatcher import notify_bed_allocated, notify_waitlisted
 from apps.roommates.models import RoommateGroup
-from .utils import error_text, parse_json_object
+from .utils import error_text, parse_json_object, text_field
 
-AWAITING_BED = (
-    ApplicationStatus.SUBMITTED,
-    ApplicationStatus.UNDER_REVIEW,
-    ApplicationStatus.APPROVED,
-    ApplicationStatus.WAITLISTED,
-)
 LIST_LIMIT = 50
 
 
@@ -47,7 +44,7 @@ def _assignable_hostel_ids(user):
 
 def _waiting_applications(hostel_ids):
     applications = HostelApplication.objects.filter(
-        cycle__is_active=True, status__in=AWAITING_BED,
+        cycle__is_active=True, status__in=OPEN_STATUSES,
     ).exclude(student__in=Allocation.objects.filter(is_active=True).values('student_id'))
     if hostel_ids is not None:
         applications = applications.filter(choices__hostel_id__in=hostel_ids)
@@ -156,6 +153,7 @@ def allotment_assign_view(request, pk):
         with transaction.atomic():
             # Two people allotting the same application at once are handled one after the other.
             application = HostelApplication.objects.select_for_update().get(pk=pk)
+            was_waitlisted = application.status == ApplicationStatus.WAITLISTED
             group = _group_to_allot(application.student, application.cycle)
             if group:
                 allocations = allocate_roommate_group(group, request.user, start_date, end_date)
@@ -175,10 +173,22 @@ def allotment_assign_view(request, pk):
         return JsonResponse({'error': error_text(exc)}, status=400)
 
     if not allocations:
+        if not was_waitlisted:
+            application.refresh_from_db()
+            record_action(request, 'APPLICATION_WAITLISTED', application, student_id=application.student.student_id)
+            notify_waitlisted(application)
         return JsonResponse({
             'allotted': [],
             'message': 'No bed is free in any of the chosen hostels. The application is on the waiting list.',
         })
+
+    for allocation in allocations:
+        room = allocation.bed.room
+        record_action(
+            request, 'BED_ALLOTTED', allocation, student_id=allocation.student.student_id,
+            hostel=room.floor.block.hostel.code, room=room.room_number, bed=allocation.bed.bed_identifier,
+        )
+        notify_bed_allocated(allocation)
 
     beds = [
         {
@@ -195,4 +205,36 @@ def allotment_assign_view(request, pk):
             f"{b['student_name']} has {b['hostel_code']}, room {b['room_number']}, bed {b['bed_identifier']}."
             for b in beds
         ),
+    })
+
+
+@require_POST
+def allotment_reject_view(request, pk):
+    """Reject a waiting application, with a reason the student can read."""
+    if error := _require_staff(request):
+        return error
+
+    hostel_ids = _assignable_hostel_ids(request.user)
+    if hostel_ids is not None and not hostel_ids:
+        return JsonResponse({'error': 'Your account cannot decide applications. The hostel office does this.'}, status=403)
+
+    reason = text_field(parse_json_object(request), 'reason')
+    if not reason:
+        return JsonResponse({'error': 'Enter a reason. The student will see it.'}, status=400)
+
+    application = _waiting_applications(hostel_ids).filter(pk=pk).first()
+    if not application:
+        return JsonResponse({'error': 'This application is not waiting for a bed. Reload the page.'}, status=404)
+    if hostel_ids is not None and application.choices.exclude(hostel_id__in=hostel_ids).exists():
+        return JsonResponse(
+            {'error': 'This student also chose a hostel you do not look after. Ask the hostel office to decide.'}, status=403)
+
+    try:
+        application = close_application(application.pk, ApplicationStatus.REJECTED, request.user, reason)
+    except ValidationError as exc:
+        return JsonResponse({'error': error_text(exc)}, status=400)
+    record_action(request, 'APPLICATION_REJECTED', application, student_id=application.student.student_id, reason=reason)
+    return JsonResponse({
+        'message': f'Application rejected. {application.student.registry.full_name} has been told.',
+        'status': application.status,
     })

@@ -5,6 +5,7 @@ import { allotmentsApi } from '../../api/allotmentsApi';
 import { hostelsApi } from '../../api/hostelsApi';
 import { livingApi } from '../../api/livingApi';
 import type { AllotmentQueue } from '../../types/allotment';
+import { useNotifications } from '../../context/NotificationsContext';
 import type { User } from '../../types/auth';
 import type { HostelSummary } from '../../types/hostel';
 import type { GatePassItem, RMSTicketItem } from '../../types/living';
@@ -14,7 +15,7 @@ import { Badge, type Tone } from '../common/Badge';
 import { Button, buttonClass } from '../common/Button';
 import { Modal } from '../common/Dialog';
 import { EmptyState, ErrorState, Notice, Skeleton } from '../common/Feedback';
-import { Field } from '../common/Field';
+import { ReasonForm } from '../common/ReasonForm';
 import { Page, PageHeader } from '../layout/Page';
 import { AllotmentDesk } from './AllotmentDesk';
 import { GateDesk } from './GateDesk';
@@ -54,9 +55,11 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
     }
   }, []);
 
+  // A new notice means something changed at the desk too.
+  const { arrivals } = useNotifications();
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, arrivals]);
 
   const act: DeskAct = async (key, action) => {
     setBusy(key);
@@ -99,7 +102,7 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
         description={
           isAdmin
             ? 'Allotments, gate passes, maintenance and vacancies for every hostel.'
-            : `Gate passes, maintenance and vacancies for ${hostels.map((h) => h.code).join(', ') || 'your hostels'}.`
+            : `Gate passes, maintenance and vacancies for ${hostels.map((h) => h.code.replace('-', '\u2011')).join(', ') || 'your hostels'}.`
         }
         actions={
           <a href={`${API_BASE}/admin/`} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
@@ -293,7 +296,8 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
         title="Reject this gate pass?"
         description={rejecting ? `${rejecting.student_name}, ${rejecting.destination}` : undefined}
       >
-        <RejectForm
+        <ReasonForm
+          submitLabel="Reject the pass"
           onSubmit={(reason) => {
             const pass = rejecting;
             setRejecting(null);
@@ -307,34 +311,6 @@ export const WardenCommandCenter: React.FC<{ user: User }> = ({ user }) => {
         />
       </Modal>
     </Page>
-  );
-};
-
-const RejectForm: React.FC<{ onSubmit: (reason: string) => void }> = ({ onSubmit }) => {
-  const [reason, setReason] = useState('');
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (reason.trim()) onSubmit(reason.trim());
-      }}
-    >
-      <Field label="Reason" hint="The student will see this.">
-        {(control) => (
-          <textarea
-            {...control}
-            data-autofocus
-            required
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        )}
-      </Field>
-      <Button type="submit" variant="danger" className="mt-4 w-full">
-        Reject the pass
-      </Button>
-    </form>
   );
 };
 

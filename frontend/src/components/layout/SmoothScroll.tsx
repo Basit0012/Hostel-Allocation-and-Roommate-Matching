@@ -6,6 +6,8 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { scrollToTop, setLenis } from '@/lib/scroll';
 
 gsap.registerPlugin(ScrollTrigger);
+// Entrances keep to real time, so a slow phone skips frames instead of holding content half faded.
+gsap.ticker.lagSmoothing(0);
 
 /** Lenis smooth scrolling driven by the GSAP ticker. Native scrolling is kept for reduced motion. */
 export const SmoothScroll: React.FC = () => {

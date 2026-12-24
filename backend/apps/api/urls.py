@@ -15,8 +15,10 @@ from .views_roommates import (
     roommate_group_api_view,
     leave_group_api_view,
 )
-from .views_allotments import allotment_list_view, allotment_assign_view
-from .views_applications import applications_api_view, dashboard_summary_view
+from .views_allotments import allotment_list_view, allotment_assign_view, allotment_reject_view
+from .views_applications import applications_api_view, application_withdraw_view, dashboard_summary_view
+from .views_notifications import notification_list_view, notification_read_view, notification_read_all_view
+from .views_reports import audit_log_view, occupancy_csv_view, report_summary_view
 from .views_living import (
     gate_pass_api_view,
     gate_pass_action_view,
@@ -56,11 +58,23 @@ urlpatterns = [
 
     # Applications & Summary
     path('applications/', applications_api_view, name='applications'),
+    path('applications/<int:pk>/withdraw/', application_withdraw_view, name='application_withdraw'),
     path('dashboard/summary/', dashboard_summary_view, name='dashboard_summary'),
 
     # Bed allotment (hostel office and delegated wardens)
     path('allotments/', allotment_list_view, name='allotments'),
     path('allotments/<int:pk>/assign/', allotment_assign_view, name='allotment_assign'),
+    path('allotments/<int:pk>/reject/', allotment_reject_view, name='allotment_reject'),
+
+    # Notification center
+    path('notifications/', notification_list_view, name='notifications'),
+    path('notifications/read-all/', notification_read_all_view, name='notifications_read_all'),
+    path('notifications/<int:pk>/read/', notification_read_view, name='notification_read'),
+
+    # Reports and audit trail (hostel staff)
+    path('reports/summary/', report_summary_view, name='report_summary'),
+    path('reports/occupancy.csv', occupancy_csv_view, name='report_occupancy_csv'),
+    path('audit/', audit_log_view, name='audit_log'),
 
     # Student Living Experience (Outing Gate Passes, RMS Tickets, Residential Economics)
     path('gatepass/', gate_pass_api_view, name='gatepass_list'),

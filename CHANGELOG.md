@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Notices panel with an unread count, and `/api/notifications/` with read and read-all actions.
+- Reports page and activity log (`/api/reports/summary/`, `/api/reports/occupancy.csv`, `/api/audit/`).
+- Staff can reject an application with a reason, and students can withdraw one and apply again.
+- Fee, vacancy and washroom of the chosen room on the application form.
+- An error screen that keeps the menu usable, and a page for unknown addresses.
+
+### Fixed
+- Notices and the activity log were never written, and occupancy reports could not be reached.
+- Allotments and waiting list decisions left no status history.
+- A day pass could be requested for several days.
+- Production email settings were rejected by Django 6.1, so no email could be sent.
+- A lost connection no longer signs the user out on screen.
+
+### Upgrade
+- Run `python manage.py migrate` (adds two notice types).
+
 ## [1.0.0] - Phase 12: Production React Architecture & REST API
 - **React Frontend**:
   - Implemented modular, organized Vite + React with TypeScript frontend under `frontend/`.

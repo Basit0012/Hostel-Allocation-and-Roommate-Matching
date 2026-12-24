@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { livingApi } from '../../api/livingApi';
+import { useNotifications } from '../../context/NotificationsContext';
 import type { GatePassItem, PassType } from '../../types/living';
 import { errorMessage, formatDateTime } from '@/lib/format';
 import { Badge, StatusBadge } from '../common/Badge';
@@ -34,9 +35,10 @@ export const GatePassWidget: React.FC<{ canRequest: boolean }> = ({ canRequest }
       .catch((err) => setLoadError(errorMessage(err, 'Your gate passes could not be loaded.')));
   }, []);
 
+  const { arrivals } = useNotifications();
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, arrivals]);
 
   const cancel = async (pass: GatePassItem) => {
     setCancellingId(pass.id);
@@ -192,6 +194,10 @@ const GatePassForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
       setReturnError('The return must be after you leave.');
       return;
     }
+    if (form.pass_type === 'DAY_PASS' && !form.expected_return_date.startsWith(form.departure_date.slice(0, 10))) {
+      setReturnError('A day pass ends the same day. Choose home leave to stay overnight.');
+      return;
+    }
     setIsSubmitting(true);
     try {
       await livingApi.createGatePass({
@@ -263,7 +269,7 @@ const GatePassForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
             {...control}
             required
             type="datetime-local"
-            min={earliest}
+            min={form.departure_date || earliest}
             value={form.expected_return_date}
             onChange={(e) => set({ expected_return_date: e.target.value })}
           />

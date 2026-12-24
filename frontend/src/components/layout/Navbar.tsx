@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   BedDouble,
   Building2,
   Calculator,
@@ -24,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { buttonClass } from '../common/Button';
 import { Dialog } from '../common/Dialog';
 import { CommandSearch, type CommandItem } from '../watermelon/CommandSearch';
+import { NotificationCenter } from './NotificationCenter';
 import { EconomicsCalculatorModal } from '../economics/EconomicsCalculatorModal';
 
 interface NavDestination {
@@ -83,6 +85,13 @@ const STAFF_DASHBOARD: NavDestination = {
   description: 'Gate pass decisions and maintenance tickets',
 };
 const ADMIN_DASHBOARD: NavDestination = { ...STAFF_DASHBOARD, label: 'Hostel office', shortLabel: 'Office' };
+const REPORTS: NavDestination = {
+  to: '/reports',
+  label: 'Reports',
+  shortLabel: 'Reports',
+  description: 'Beds, applications and the bed list for Excel',
+  icon: BarChart3,
+};
 const SIGN_IN: NavDestination = {
   to: '/login',
   label: 'Sign in',
@@ -151,7 +160,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const dashboard = isStudent ? STUDENT_DASHBOARD : user?.role === 'ADMIN' ? ADMIN_DASHBOARD : STAFF_DASHBOARD;
   const destinations = useMemo<NavDestination[]>(() => {
     if (!isAuthenticated) return [HOME, HOSTELS, ROOMS];
-    if (!isStudent) return [HOME, dashboard, HOSTELS, ROOMS];
+    if (!isStudent) return [HOME, dashboard, REPORTS, HOSTELS, ROOMS];
     return [HOME, dashboard, HOSTELS, ROOMS, ROOMMATES, APPLY];
   }, [isAuthenticated, isStudent, dashboard]);
 
@@ -159,7 +168,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     ? [HOME, HOSTELS, ROOMS, SIGN_IN]
     : isStudent
       ? [HOME, HOSTELS, APPLY, dashboard]
-      : [HOME, HOSTELS, ROOMS, dashboard];
+      : [HOME, HOSTELS, REPORTS, dashboard];
 
   const isDark = resolvedTheme === 'dark';
   const ThemeIcon = isDark ? Sun : Moon;
@@ -254,7 +263,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <Menu size={22} aria-hidden="true" />
           </button>
 
-          <Link to="/" className="min-w-0 shrink-0 rounded-md max-[380px]:shrink">
+          <Link to="/" className="min-w-0 shrink-0 rounded-md max-sm:shrink">
             <Brand />
           </Link>
 
@@ -293,6 +302,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             >
               <Search size={21} aria-hidden="true" />
             </button>
+            {isAuthenticated && <NotificationCenter />}
             <button
               type="button"
               onClick={toggleTheme}

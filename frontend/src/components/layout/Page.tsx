@@ -33,7 +33,7 @@ export const Page: React.FC<PageProps> = ({ title, ready = true, className, chil
         const blocks = gsap.utils
           .toArray<HTMLElement>('[data-enter]', ref.current)
           .filter((block) => !entered.current.has(block));
-        if (blocks.length === 0) return;
+        if (blocks.length === 0 || document.hidden) return;
         gsap.from(blocks, {
           opacity: 0,
           y: 12,

@@ -29,8 +29,9 @@ A full-featured, enterprise-grade residential living portal designed to streamli
   - **University Administrators**: Global authority over inventory, cycles, registry imports, allocations, and non-repudiation audit logs.
 
 - 🔔 **Transactional Notifications & Reporting**:
-  - In-app notification center and email dispatcher for lifecycle events.
-  - Real-time census reports, vacancy ratios, CSV export, and intake analytics.
+  - Notices in the portal (bell in the menu) for applications, roommate requests, allotments, gate passes and repairs. Applications, roommate requests and allotments are also emailed once `EMAIL_HOST_PASSWORD` is set.
+  - Reports page for wardens and administrators (`/reports`): beds by hostel, applications by status, residents by branch, repairs and gate counts, and a bed list that opens in Excel.
+  - Activity log for administrators: who allotted, rejected, approved or downloaded what, and when.
 
 ---
 
@@ -51,7 +52,7 @@ The system is architected as a **Modern Headless REST API + React SPA**:
   - **Django Admin Console (`/admin/`)**: Database administration dashboard for university registrars and audit officers.
   - **Integrated SPA Hosting (`/spa/`)**: Django natively serves the compiled React application, allowing single-command deployment.
   - **Database**: SQLite (default for instant zero-config setup) / PostgreSQL 15+ (production via `psycopg`).
-  - **Testing**: `pytest`, `pytest-django` (155 automated unit, concurrency, RBAC, and security tests).
+  - **Testing**: `pytest`, `pytest-django` (201 automated unit, concurrency, RBAC, and security tests).
 
 ---
 

@@ -10,6 +10,8 @@ from django.utils.translation import gettext_lazy as _
 from apps.students.models import StudentProfile
 from apps.hostels.models import BedStatus, Hostel, Room, RoomStatus
 from apps.notifications.models import Notification, NotificationType
+from apps.notifications.services.dispatcher import notify_application_status_changed, notify_group_member_left
+from apps.roommates.services.requests import release_from_roommates
 from apps.applications.models import (
     AccommodationCycle,
     HostelApplication,
@@ -133,8 +135,8 @@ def submit_hostel_application(
 
         Notification.objects.create(
             recipient=student.user,
-            title='Application Received',
-            message=f'Your hostel application #{application.id} for {cycle.name} was successfully submitted.',
+            title='Application received',
+            message=f'Your choices for {cycle.name} are with the warden for review.',
             notification_type=NotificationType.APPLICATION
         )
 
@@ -170,12 +172,53 @@ def update_application_status(
             notes=notes
         )
 
-        # Notify student
-        Notification.objects.create(
-            recipient=application.student.user,
-            title=f'Application Status: {application.get_status_display()}',
-            message=f'Your application #{application.id} status was updated to {application.get_status_display()}. Notes: {notes or "None"}',
-            notification_type=NotificationType.APPLICATION
-        )
+    notify_application_status_changed(
+        application,
+        old_status=ApplicationStatus(old_status).label,
+        new_status=application.get_status_display(),
+        remarks=notes,
+    )
+    return application
 
+
+# Applications that are on file and have not led to a bed yet.
+OPEN_STATUSES = (
+    ApplicationStatus.SUBMITTED,
+    ApplicationStatus.UNDER_REVIEW,
+    ApplicationStatus.APPROVED,
+    ApplicationStatus.WAITLISTED,
+)
+
+
+def close_application(application_id: int, new_status: str, changed_by, notes: str) -> HostelApplication:
+    """
+    Reject or withdraw an open application. The student also leaves any roommate group for
+    the cycle, since a group with a closed application can never be allotted together.
+    """
+    with transaction.atomic():
+        application = HostelApplication.objects.select_for_update().get(pk=application_id)
+        if application.status not in OPEN_STATUSES:
+            raise ValidationError(
+                _(f'This application is already {application.get_status_display().lower()}, so it cannot be changed.')
+            )
+        old_status = application.status
+        application.status = new_status
+        application.review_notes = notes
+        if new_status == ApplicationStatus.REJECTED:
+            application.reviewed_by = changed_by
+            application.reviewed_at = timezone.now()
+        application.save(update_fields=['status', 'review_notes', 'reviewed_by', 'reviewed_at'])
+        ApplicationStatusHistory.objects.create(
+            application=application, from_status=old_status, to_status=new_status, changed_by=changed_by, notes=notes,
+        )
+        remaining = release_from_roommates(application.student, application.cycle)
+
+    if new_status == ApplicationStatus.REJECTED:
+        notify_application_status_changed(
+            application,
+            old_status=ApplicationStatus(old_status).label,
+            new_status=application.get_status_display(),
+            remarks=notes,
+        )
+    notify_group_member_left(remaining, application.student)
     return application

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Calculator } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationsContext';
 import { applicationsApi } from '../api/applicationsApi';
 import type { HostelApplicationItem } from '../types/application';
 import type { ActiveAllocation, StudentDetails } from '../types/auth';
@@ -40,7 +41,8 @@ const StudentDashboard: React.FC<{ student: StudentDetails; email: string }> = (
       .catch((err) => setError(errorMessage(err, 'Your applications could not be loaded.')));
   }, []);
 
-  useEffect(load, [load]);
+  const { arrivals } = useNotifications();
+  useEffect(load, [load, arrivals]);
 
   const filtered = (applications ?? []).filter((app) => {
     if (filter === 'ALLOCATED') return app.status === 'ALLOCATED';
@@ -52,7 +54,7 @@ const StudentDashboard: React.FC<{ student: StudentDetails; email: string }> = (
     filtered.length > 0 ? (
       <div className="grid gap-4">
         {filtered.map((app) => (
-          <ApplicationRecord key={app.id} application={app} />
+          <ApplicationRecord key={app.id} application={app} onWithdrawn={load} />
         ))}
       </div>
     ) : (

@@ -116,6 +116,12 @@ def get_detailed_occupancy_report(
     }
 
 
+def _cell(value):
+    """Text that a spreadsheet will not run as a formula."""
+    text = str(value)
+    return f"'{text}" if text[:1] in ('=', '+', '-', '@', '\t', '\r') else text
+
+
 def generate_occupancy_csv(user, hostel_id: Optional[int] = None) -> HttpResponse:
     """
     Generate downloadable CSV spreadsheet report of hostel occupancy census.
@@ -127,6 +133,8 @@ def generate_occupancy_csv(user, hostel_id: Optional[int] = None) -> HttpRespons
     timestamp = datetime.now().strftime('%Y%m%d_%H%M')
     response['Content-Disposition'] = f'attachment; filename="occupancy_report_{timestamp}.csv"'
 
+    # Excel reads the file as UTF-8 only when it starts with this mark.
+    response.write('\ufeff')
     writer = csv.writer(response)
     writer.writerow([
         'Hostel Name',
@@ -146,13 +154,7 @@ def generate_occupancy_csv(user, hostel_id: Optional[int] = None) -> HttpRespons
     ])
 
     for bed in roster:
-        resident_name = "—"
-        student_id = "—"
-        branch = "—"
-        email = "—"
-        cycle_name = "—"
-        start_date = "—"
-        end_date = "—"
+        resident_name = student_id = branch = email = cycle_name = start_date = end_date = ''
 
         if hasattr(bed, 'active_allocation_list') and bed.active_allocation_list:
             alloc = bed.active_allocation_list[0]
@@ -165,7 +167,7 @@ def generate_occupancy_csv(user, hostel_id: Optional[int] = None) -> HttpRespons
             start_date = alloc.start_date.strftime('%Y-%m-%d')
             end_date = alloc.end_date.strftime('%Y-%m-%d')
 
-        writer.writerow([
+        writer.writerow([_cell(value) for value in (
             bed.room.floor.block.hostel.name,
             bed.room.floor.block.hostel.code,
             bed.room.floor.block.name,
@@ -180,7 +182,7 @@ def generate_occupancy_csv(user, hostel_id: Optional[int] = None) -> HttpRespons
             cycle_name,
             start_date,
             end_date,
-        ])
+        )])
 
     return response
 

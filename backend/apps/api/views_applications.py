@@ -3,12 +3,14 @@ API Applications & Campus Summary Views.
 """
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import Role
 from apps.applications.models import AccommodationCycle, HostelApplication, ApplicationStatus
-from apps.applications.services.submission import submit_hostel_application
+from apps.applications.services.submission import OPEN_STATUSES, close_application, submit_hostel_application
+from apps.audit.services import record_action
 from apps.hostels.models import Hostel, Room, Bed, BedStatus
 from .utils import error_text, number, parse_json_object
 
@@ -81,6 +83,7 @@ def applications_api_view(request):
                 'submitted_at': a.submitted_at.isoformat(),
                 'reviewed_at': a.reviewed_at.isoformat() if a.reviewed_at else None,
                 'review_notes': a.review_notes,
+                'can_withdraw': a.status in OPEN_STATUSES,
                 'choices': choices_data,
             })
 
@@ -151,6 +154,23 @@ def applications_api_view(request):
             return JsonResponse({'error': msg}, status=400)
 
     return JsonResponse({'error': 'Method not allowed.'}, status=405)
+
+
+@require_POST
+def application_withdraw_view(request, pk):
+    """A student takes back their own application while no bed has been assigned."""
+    student, error_resp = _require_student(request)
+    if error_resp:
+        return error_resp
+
+    application = get_object_or_404(HostelApplication, pk=pk, student=student)
+    try:
+        application = close_application(
+            application.pk, ApplicationStatus.CANCELLED, request.user, 'Withdrawn by the student.')
+    except ValidationError as e:
+        return JsonResponse({'error': error_text(e)}, status=400)
+    record_action(request, 'APPLICATION_WITHDRAWN', application, student_id=student.student_id)
+    return JsonResponse({'message': 'Your application is withdrawn.', 'status': application.status})
 
 
 @require_GET

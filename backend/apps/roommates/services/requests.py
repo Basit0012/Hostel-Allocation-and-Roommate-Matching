@@ -5,6 +5,7 @@ and atomic group formation.
 """
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -252,7 +253,6 @@ def respond_to_roommate_request(
 
 
 def models_q_filter(student_ids):
-    from django.db.models import Q
     return Q(sender_id__in=student_ids) | Q(receiver_id__in=student_ids)
 
 
@@ -273,6 +273,25 @@ def cancel_roommate_request(request_id: int, sender: StudentProfile) -> Roommate
     roommate_req.responded_at = timezone.now()
     roommate_req.save(update_fields=['status', 'responded_at'])
     return roommate_req
+
+
+def release_from_roommates(student: StudentProfile, cycle: AccommodationCycle) -> list[StudentProfile]:
+    """
+    End everything roommate related for a student in ``cycle``: open requests and group.
+    Returns the other members of the group, so they can be told.
+    """
+    RoommateRequest.objects.filter(
+        models_q_filter([student.pk]), cycle=cycle, status=RequestStatus.PENDING,
+    ).update(status=RequestStatus.CANCELLED, responded_at=timezone.now())
+    group = get_student_active_group(student, cycle)
+    if not group:
+        return []
+    others = [
+        member.student for member in
+        group.members.exclude(student=student).select_related('student__user', 'student__registry')
+    ]
+    leave_roommate_group(group.pk, student)
+    return others
 
 
 def leave_roommate_group(group_id: int, student: StudentProfile) -> None:

@@ -90,16 +90,24 @@ if 'DATABASE_URL' in os.environ and '6543' in os.environ.get('DATABASE_URL', '')
 # Email Configuration for Production (SMTP / Transactional Email Provider via Django 6.1 MAILERS)
 _email_backend = os.getenv('EMAIL_BACKEND', '')
 if not _email_backend or 'console' in _email_backend:
-    _email_backend = 'django.core.mail.backends.smtp.EmailBackend'
+    # Without credentials nothing can be delivered: skip mail instead of waiting on a server that refuses it.
+    _email_backend = (
+        'django.core.mail.backends.smtp.EmailBackend' if os.getenv('EMAIL_HOST_PASSWORD')
+        else 'django.core.mail.backends.dummy.EmailBackend'
+    )
 
 MAILERS = {
     'default': {
         'BACKEND': _email_backend,
-        'HOST': os.getenv('EMAIL_HOST', 'smtp.sendgrid.net'),
-        'PORT': int(os.getenv('EMAIL_PORT', 587)),
-        'USE_TLS': os.getenv('EMAIL_USE_TLS', 'True').lower() in ('true', '1'),
-        'USERNAME': os.getenv('EMAIL_HOST_USER', ''),
-        'PASSWORD': os.getenv('EMAIL_HOST_PASSWORD', ''),
+        # Django 6.1 reads connection details from OPTIONS only, and other backends refuse them.
+        'OPTIONS': {
+            'host': os.getenv('EMAIL_HOST', 'smtp.sendgrid.net'),
+            'port': int(os.getenv('EMAIL_PORT', 587)),
+            'use_tls': os.getenv('EMAIL_USE_TLS', 'True').lower() in ('true', '1'),
+            'username': os.getenv('EMAIL_HOST_USER', ''),
+            'password': os.getenv('EMAIL_HOST_PASSWORD', ''),
+            'timeout': 10,
+        } if _email_backend.endswith('smtp.EmailBackend') else {},
     },
 }
 

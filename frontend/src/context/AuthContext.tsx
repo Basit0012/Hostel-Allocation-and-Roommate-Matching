@@ -37,8 +37,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCsrfToken(data.csrf_token);
       }
     } catch {
-      setUser(null);
-      setIsAuthenticated(false);
+      // The server says when a session has ended. A lost connection is not a sign-out.
     } finally {
       setIsLoading(false);
     }

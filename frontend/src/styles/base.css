@@ -272,6 +272,13 @@
     animation-name: drawer-in;
   }
 
+  /* Hangs under the bell on wide screens and fills the width on phones. */
+  .dialog-notices {
+    width: min(27rem, calc(100% - 1.5rem));
+    max-height: min(38rem, calc(100dvh - 6rem));
+    margin: 4.5rem max(0.75rem, calc((100vw - 1280px) / 2 + 1.5rem)) auto auto;
+  }
+
   .dialog-top {
     margin-top: min(12vh, 6rem);
   }

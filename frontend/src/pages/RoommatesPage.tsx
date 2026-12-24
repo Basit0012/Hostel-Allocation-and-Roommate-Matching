@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { roommatesApi, type DiscoverResponse, type RequestsResponse } from '../api/roommatesApi';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationsContext';
 import type {
   CandidateMatch,
   RoommateGroupData,
@@ -60,9 +61,10 @@ export const RoommatesPage: React.FC = () => {
     }
   }, []);
 
+  const { arrivals } = useNotifications();
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, arrivals]);
 
   const act = async (id: string | number, action: () => Promise<unknown>, done: string) => {
     setBusy(id);

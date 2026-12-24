@@ -158,7 +158,7 @@ class TestApplicationWorkflow:
         assert history.to_status == ApplicationStatus.SUBMITTED
 
         # Verify notification created for student
-        assert student.user.notifications.filter(title='Application Received').exists()
+        assert student.user.notifications.filter(title='Application received').exists()
 
     def test_reject_ineligible_gender_hostel_choice(self, setup_workflow):
         """Verify male student attempting to apply to girls hostel raises ValidationError."""

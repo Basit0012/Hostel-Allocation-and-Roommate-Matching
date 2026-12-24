@@ -25,6 +25,8 @@ export interface HostelApplicationItem {
   submitted_at: string;
   reviewed_at: string | null;
   review_notes: string;
+  /** The student may still take it back. */
+  can_withdraw: boolean;
   choices: ApplicationChoiceItem[];
 }
 
