@@ -574,10 +574,11 @@ def test_demo_password_is_refused_when_not_allowed(settings):
 @pytest.mark.django_db
 def test_sync_passwords_changes_only_demo_accounts(settings):
     from django.core.management import CommandError, call_command
-    from apps.hostels.management.commands.seed_demo_data import DEMO_ACCOUNT_EMAILS
+    from apps.hostels.management.commands.seed_demo_data import DEMO_STAFF_EMAILS, DEMO_STUDENT_EMAILS
+    demo_emails = DEMO_STAFF_EMAILS + DEMO_STUDENT_EMAILS
     settings.DEMO_PASSWORD_ALLOWED = False
     call_command('seed_demo_data', password='First-pass-123')
-    assert set(User.objects.values_list('email', flat=True)) == set(DEMO_ACCOUNT_EMAILS)
+    assert set(User.objects.values_list('email', flat=True)) == set(demo_emails)
     other = User.objects.create_user(email='someone@example.com', password='Own-pass-123')
 
     # Without the flag, existing accounts keep their password.
@@ -586,7 +587,7 @@ def test_sync_passwords_changes_only_demo_accounts(settings):
 
     # Spaces and line breaks pasted around the password are ignored.
     call_command('seed_demo_data', if_empty=True, sync_passwords=True, password=' Second-pass-123\n')
-    assert all(u.check_password('Second-pass-123') for u in User.objects.filter(email__in=DEMO_ACCOUNT_EMAILS))
+    assert all(u.check_password('Second-pass-123') for u in User.objects.filter(email__in=demo_emails))
     other.refresh_from_db()
     assert other.check_password('Own-pass-123')
 
@@ -600,3 +601,31 @@ def test_sync_passwords_changes_only_demo_accounts(settings):
         with pytest.raises(CommandError):
             call_command('seed_demo_data', if_empty=True, sync_passwords=True, password=refused)
     assert User.objects.get(email='admin@lpu.in').check_password('Second-pass-123')
+
+
+@pytest.mark.django_db
+def test_demo_students_can_have_their_own_password(settings):
+    from django.core.management import CommandError, call_command
+    from apps.hostels.management.commands.seed_demo_data import DEMO_STAFF_EMAILS, DEMO_STUDENT_EMAILS
+    settings.DEMO_PASSWORD_ALLOWED = False
+
+    def accepted(password):
+        return {u.email for u in User.objects.all() if u.check_password(password)}
+
+    call_command('seed_demo_data', password='Staff-pass-123', student_password='Student-pass-123')
+    assert accepted('Staff-pass-123') == set(DEMO_STAFF_EMAILS)
+    assert accepted('Student-pass-123') == set(DEMO_STUDENT_EMAILS)
+
+    call_command('seed_demo_data', if_empty=True, sync_passwords=True,
+                 password='Staff-pass-123', student_password=' Shared-pass-123\n')
+    assert accepted('Staff-pass-123') == set(DEMO_STAFF_EMAILS)
+    assert accepted('Shared-pass-123') == set(DEMO_STUDENT_EMAILS)
+
+    # A shared student password must never open the admin account.
+    with pytest.raises(CommandError):
+        call_command('seed_demo_data', if_empty=True, sync_passwords=True,
+                     password='Staff-pass-123', student_password='Staff-pass-123')
+
+    # Left empty, the students use the same password as the staff.
+    call_command('seed_demo_data', if_empty=True, sync_passwords=True, password='Staff-pass-123', student_password='')
+    assert accepted('Staff-pass-123') == set(DEMO_STAFF_EMAILS + DEMO_STUDENT_EMAILS)

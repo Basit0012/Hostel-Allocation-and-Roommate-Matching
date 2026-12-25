@@ -182,7 +182,7 @@ In production the public demo password is refused. Choose your own:
 python manage.py seed_demo_data --password "a-strong-password"
 ```
 
-Add `--sync-passwords` to give the demo accounts that already exist the same password. The Vercel build does this on every deploy, so to change the demo password, change `DEMO_ACCOUNTS_PASSWORD` in Vercel and redeploy.
+Add `--student-password` to give the demo students a different password that is safe to share, and `--sync-passwords` to also change the demo accounts that already exist. The Vercel build does both on every deploy: `DEMO_ACCOUNTS_PASSWORD` is for the admin and wardens, `DEMO_STUDENT_PASSWORD` is for the students. Change them in Vercel and redeploy.
 
 #### Demo Credentials Created:
 | Role | Email / ID | Password | Access |

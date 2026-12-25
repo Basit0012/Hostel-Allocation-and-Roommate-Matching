@@ -33,8 +33,8 @@ User = get_user_model()
 
 DEMO_PASSWORD = 'Password123!'
 
-DEMO_ACCOUNT_EMAILS = (
-    'admin@lpu.in', 'warden.boys@lpu.in', 'warden.girls@lpu.in',
+DEMO_STAFF_EMAILS = ('admin@lpu.in', 'warden.boys@lpu.in', 'warden.girls@lpu.in')
+DEMO_STUDENT_EMAILS = (
     'arjun.sharma@lpu.in', 'rohit.verma@lpu.in', 'vikram.singh@lpu.in',
     'aman.gupta@lpu.in', 'priya.patel@lpu.in', 'ananya.sen@lpu.in',
 )
@@ -45,20 +45,25 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--password', help='Password for the new demo accounts. Required in production.')
+        parser.add_argument(
+            '--student-password',
+            help='Separate password for the demo students, safe to share. Defaults to --password.',
+        )
         parser.add_argument('--if-empty', action='store_true', help='Do nothing when hostels already exist.')
         parser.add_argument(
             '--sync-passwords', action='store_true',
-            help='Also give the demo accounts that already exist this password.',
+            help='Also set these passwords on the demo accounts that already exist.',
         )
 
-    def sync_passwords(self, password):
+    def sync_passwords(self, password, student_password):
         changed = 0
-        for user in User.objects.filter(email__in=DEMO_ACCOUNT_EMAILS):
-            # Saving an unchanged password would sign everyone out.
-            if not user.check_password(password):
-                user.set_password(password)
-                user.save(update_fields=['password'])
-                changed += 1
+        for emails, new_password in ((DEMO_STAFF_EMAILS, password), (DEMO_STUDENT_EMAILS, student_password)):
+            for user in User.objects.filter(email__in=emails):
+                # Saving an unchanged password would sign everyone out.
+                if not user.check_password(new_password):
+                    user.set_password(new_password)
+                    user.save(update_fields=['password'])
+                    changed += 1
         self.stdout.write(f'Demo account passwords updated: {changed}.')
 
     def handle(self, *args, **options):
@@ -72,9 +77,13 @@ class Command(BaseCommand):
         password = (options['password'] or '').strip() or DEMO_PASSWORD
         if password == DEMO_PASSWORD and not settings.DEMO_PASSWORD_ALLOWED:
             raise CommandError('The demo password is public. Choose your own with --password "...".')
+        student_password = (options['student_password'] or '').strip()
+        if student_password == password and not settings.DEMO_PASSWORD_ALLOWED:
+            raise CommandError('The student password must differ from the admin and warden password.')
+        student_password = student_password or password
 
         if options['sync_passwords']:
-            self.sync_passwords(password)
+            self.sync_passwords(password, student_password)
         if skip_seeding:
             return
 
@@ -440,7 +449,7 @@ class Command(BaseCommand):
                 }
             )
             if u_created:
-                u.set_password(password)
+                u.set_password(student_password)
                 u.save()
 
             prof, _ = StudentProfile.objects.get_or_create(
