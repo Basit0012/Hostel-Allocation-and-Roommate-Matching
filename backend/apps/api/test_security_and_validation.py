@@ -569,3 +569,34 @@ def test_demo_password_is_refused_when_not_allowed(settings):
     with pytest.raises(CommandError):
         call_command('seed_demo_data')
     assert not User.objects.exists()
+
+
+@pytest.mark.django_db
+def test_sync_passwords_changes_only_demo_accounts(settings):
+    from django.core.management import CommandError, call_command
+    from apps.hostels.management.commands.seed_demo_data import DEMO_ACCOUNT_EMAILS
+    settings.DEMO_PASSWORD_ALLOWED = False
+    call_command('seed_demo_data', password='First-pass-123')
+    assert set(User.objects.values_list('email', flat=True)) == set(DEMO_ACCOUNT_EMAILS)
+    other = User.objects.create_user(email='someone@example.com', password='Own-pass-123')
+
+    # Without the flag, existing accounts keep their password.
+    call_command('seed_demo_data', if_empty=True, password='Second-pass-123')
+    assert User.objects.get(email='admin@lpu.in').check_password('First-pass-123')
+
+    # Spaces and line breaks pasted around the password are ignored.
+    call_command('seed_demo_data', if_empty=True, sync_passwords=True, password=' Second-pass-123\n')
+    assert all(u.check_password('Second-pass-123') for u in User.objects.filter(email__in=DEMO_ACCOUNT_EMAILS))
+    other.refresh_from_db()
+    assert other.check_password('Own-pass-123')
+
+    # The same password again changes nothing, so nobody is signed out.
+    before = User.objects.get(email='admin@lpu.in').password
+    call_command('seed_demo_data', if_empty=True, sync_passwords=True, password='Second-pass-123')
+    assert User.objects.get(email='admin@lpu.in').password == before
+
+    # The public password and an empty one are still refused.
+    for refused in ('Password123!', '', ' '):
+        with pytest.raises(CommandError):
+            call_command('seed_demo_data', if_empty=True, sync_passwords=True, password=refused)
+    assert User.objects.get(email='admin@lpu.in').check_password('Second-pass-123')

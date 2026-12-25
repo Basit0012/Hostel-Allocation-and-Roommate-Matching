@@ -33,6 +33,12 @@ User = get_user_model()
 
 DEMO_PASSWORD = 'Password123!'
 
+DEMO_ACCOUNT_EMAILS = (
+    'admin@lpu.in', 'warden.boys@lpu.in', 'warden.girls@lpu.in',
+    'arjun.sharma@lpu.in', 'rohit.verma@lpu.in', 'vikram.singh@lpu.in',
+    'aman.gupta@lpu.in', 'priya.patel@lpu.in', 'ananya.sen@lpu.in',
+)
+
 
 class Command(BaseCommand):
     help = 'Seeds database with comprehensive university hostel demo data.'
@@ -40,15 +46,37 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--password', help='Password for the new demo accounts. Required in production.')
         parser.add_argument('--if-empty', action='store_true', help='Do nothing when hostels already exist.')
+        parser.add_argument(
+            '--sync-passwords', action='store_true',
+            help='Also give the demo accounts that already exist this password.',
+        )
+
+    def sync_passwords(self, password):
+        changed = 0
+        for user in User.objects.filter(email__in=DEMO_ACCOUNT_EMAILS):
+            # Saving an unchanged password would sign everyone out.
+            if not user.check_password(password):
+                user.set_password(password)
+                user.save(update_fields=['password'])
+                changed += 1
+        self.stdout.write(f'Demo account passwords updated: {changed}.')
 
     def handle(self, *args, **options):
-        if options['if_empty'] and Hostel.objects.exists():
+        skip_seeding = options['if_empty'] and Hostel.objects.exists()
+        if skip_seeding:
             self.stdout.write('Hostels already exist, so no demo data was added.')
-            return
+            if not options['sync_passwords']:
+                return
 
-        password = options['password'] or DEMO_PASSWORD
+        # A space or line break pasted around the password would make sign-in fail.
+        password = (options['password'] or '').strip() or DEMO_PASSWORD
         if password == DEMO_PASSWORD and not settings.DEMO_PASSWORD_ALLOWED:
             raise CommandError('The demo password is public. Choose your own with --password "...".')
+
+        if options['sync_passwords']:
+            self.sync_passwords(password)
+        if skip_seeding:
+            return
 
         self.stdout.write(self.style.NOTICE("Seeding comprehensive demo data for Hostel Allocation System..."))
 
