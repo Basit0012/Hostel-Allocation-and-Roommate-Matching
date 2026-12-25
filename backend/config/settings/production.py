@@ -45,6 +45,10 @@ if os.getenv('RAILWAY_ENVIRONMENT') or os.getenv('RAILWAY_SERVICE_ID') or RAILWA
         if railway_host not in ALLOWED_HOSTS:
             ALLOWED_HOSTS.append(railway_host)
 
+if os.getenv('VERCEL'):
+    if '.vercel.app' not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append('.vercel.app')
+
 for env_var in ('ALLOWED_HOSTS', 'DJANGO_ALLOWED_HOSTS'):
     for host in os.getenv(env_var, '').split(','):
         host = host.strip()
@@ -86,6 +90,10 @@ SECURE_HSTS_PRELOAD = True
 # Supabase Connection Pooler optimization (port 6543)
 if 'DATABASE_URL' in os.environ and '6543' in os.environ.get('DATABASE_URL', ''):
     DATABASES['default']['CONN_MAX_AGE'] = 0
+
+# A transaction pooler (Neon's "-pooler" address) cannot keep a cursor open between queries
+if '-pooler.' in os.environ.get('DATABASE_URL', ''):
+    DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True  # noqa: F405
 
 # Email Configuration for Production (SMTP / Transactional Email Provider via Django 6.1 MAILERS)
 _email_backend = os.getenv('EMAIL_BACKEND', '')
